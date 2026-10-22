@@ -1,6 +1,7 @@
 // Express Application Setup
 import cors from 'cors';
 import express from 'express';
+import path from 'path';
 import { config } from './config/environment.js';
 import errorHandler from './middleware/error.middleware.js';
 import notFoundHandler from './middleware/notFound.middleware.js';
@@ -9,6 +10,9 @@ import apiRoutes from './routes/index.js';
 import { logger } from './utils/logger.js';
 
 const app = express();
+
+// Statically serve uploaded documents
+app.use('/uploads', express.static(path.resolve('uploads')));
 
 const allowedOrigins = new Set([config.clientUrl]);
 if (config.nodeEnv === 'development') {

@@ -191,7 +191,7 @@ export default function Recruitment() {
   });
 
   // ── Existing form states ─────────────────────────────────────────────
-  const [jobForm, setJobForm] = useState({ title:'', department:'Tech', designation:'', openings:1, employmentType:'Full Time', location:'In-Office / Hybrid', experience:'1-3 Years', salaryRange:'Competitive', priority:'Medium', openingDate: new Date().toISOString().slice(0,10), closingDate:'', description:'', requirements:'', status:'Open' });
+  const [jobForm, setJobForm] = useState({ title:'', department:'Tech', designation:'', openings:1, employmentType:'Full Time', location:'In-Office / Hybrid', experience:'1-3 Years', salaryRange:'Competitive', priority:'Medium', openingDate: new Date().toISOString().slice(0,10), closingDate:'', description:'', requirements:'', requiredSkills:'', hiringManager:'', hiringManagerName:'', status:'Open' });
   const [candidateForm, setCandidateForm] = useState({ name:'', email:'', phone:'', location:'', appliedJob:'', appliedPosition:'', department:'Tech', experience:'1-2 Years', skills:'', education:'Graduate', currentCompany:'', noticePeriod:'30 Days', source:'Direct Application', notes:'' });
   // ── Interviews System State (DYNAMIC & ATLAS BACKED) ─────────────────
   const [interviewsList, setInterviewsList] = useState([]);
@@ -528,8 +528,47 @@ export default function Recruitment() {
   // ── Existing handlers ────────────────────────────────────────────────
   const handleOpenCreateJob = (job = null) => {
     setSelectedJob(job);
-    if (job) setJobForm({ title:job.title||'', department:job.department||'Tech', designation:job.designation||'', openings:job.openings||1, employmentType:job.employmentType||'Full Time', location:job.location||'In-Office / Hybrid', experience:job.experience||'1-3 Years', salaryRange:job.salaryRange||'Competitive', priority:job.priority||'Medium', openingDate:job.openingDate?job.openingDate.slice(0,10):new Date().toISOString().slice(0,10), closingDate:job.closingDate?job.closingDate.slice(0,10):'', description:job.description||'', requirements:job.requirements||'', status:job.status||'Open' });
-    else setJobForm({ title:'', department:'Tech', designation:'', openings:1, employmentType:'Full Time', location:'In-Office / Hybrid', experience:'1-3 Years', salaryRange:'Competitive', priority:'Medium', openingDate:new Date().toISOString().slice(0,10), closingDate:'', description:'', requirements:'', status:'Open' });
+    if (job) {
+      setJobForm({
+        title: job.title || '',
+        department: job.department || 'Tech',
+        designation: job.designation || '',
+        openings: job.openings || 1,
+        employmentType: job.employmentType || 'Full Time',
+        location: job.location || 'In-Office / Hybrid',
+        experience: job.experience || '1-3 Years',
+        salaryRange: job.salaryRange || 'Competitive',
+        priority: job.priority || 'Medium',
+        openingDate: job.openingDate ? job.openingDate.slice(0, 10) : new Date().toISOString().slice(0, 10),
+        closingDate: job.closingDate ? job.closingDate.slice(0, 10) : '',
+        description: job.description || '',
+        requirements: job.requirements || '',
+        requiredSkills: Array.isArray(job.requiredSkills) ? job.requiredSkills.join(', ') : (job.requiredSkills || ''),
+        hiringManager: job.hiringManager?._id || job.hiringManager || '',
+        hiringManagerName: job.hiringManagerName || job.hiringManager?.name || '',
+        status: job.status || 'Open',
+      });
+    } else {
+      setJobForm({
+        title: '',
+        department: 'Tech',
+        designation: '',
+        openings: 1,
+        employmentType: 'Full Time',
+        location: 'In-Office / Hybrid',
+        experience: '1-3 Years',
+        salaryRange: 'Competitive',
+        priority: 'Medium',
+        openingDate: new Date().toISOString().slice(0, 10),
+        closingDate: '',
+        description: '',
+        requirements: '',
+        requiredSkills: '',
+        hiringManager: '',
+        hiringManagerName: '',
+        status: 'Open',
+      });
+    }
     setShowJobModal(true);
   };
 
@@ -1740,8 +1779,8 @@ export default function Recruitment() {
             <div className="rec-table-card">
               {loading ? <div style={{padding:'3rem',textAlign:'center',color:'#64748b'}}>Loading...</div>
               : filteredJobs.length===0 ? <div style={{padding:'3rem',textAlign:'center',color:'#64748b'}}>No job requisitions found.</div>
-              : <div className="rec-table-wrap"><table className="rec-table"><thead><tr><th>Job ID</th><th>Job Title</th><th>Department</th><th>Designation</th><th>Openings</th><th>Type</th><th>Experience</th><th>Applicants</th><th>Status</th><th>Actions</th></tr></thead>
-              <tbody>{filteredJobs.map(j=><tr key={j._id}><td><strong>{j.jobId}</strong></td><td><strong>{j.title}</strong><span style={{display:'block',fontSize:'0.75rem',color:'#64748b'}}>{j.location}</span></td><td><span className="hr-emp-dept-pill">{j.department}</span></td><td>{j.designation}</td><td><strong>{j.openings}</strong> vacancy</td><td>{j.employmentType}</td><td>{j.experience}</td><td><span style={{fontWeight:'700',color:'#EA580C'}}>{j.applicantCount}</span> applicants</td><td><span className={'rec-badge '+j.status.toLowerCase().replace(' ','_')}>{j.status}</span></td><td><div className="rec-actions-wrap"><button type="button" className="rec-btn-sm view" onClick={()=>handleOpenCreateJob(j)}>Edit</button><button type="button" className="rec-btn-sm interview" onClick={()=>{setSelectedDept(j.department);setActiveTab('candidates');}}>Candidates</button></div></td></tr>)}</tbody></table></div>}
+              : <div className="rec-table-wrap"><table className="rec-table"><thead><tr><th>Job ID</th><th>Job Title</th><th>Department</th><th>Hiring Manager</th><th>Designation</th><th>Openings</th><th>Type</th><th>Experience</th><th>Applicants</th><th>Status</th><th>Actions</th></tr></thead>
+              <tbody>{filteredJobs.map(j=><tr key={j._id}><td><strong>{j.jobId}</strong></td><td><strong>{j.title}</strong><span style={{display:'block',fontSize:'0.75rem',color:'#64748b'}}>{j.location}</span>{j.requiredSkills && j.requiredSkills.length > 0 && <span style={{display:'block',fontSize:'0.72rem',color:'#ea580c',marginTop:'2px'}}>Skills: {Array.isArray(j.requiredSkills) ? j.requiredSkills.join(', ') : j.requiredSkills}</span>}</td><td><span className="hr-emp-dept-pill">{j.department}</span></td><td><span style={{fontSize:'0.82rem',color:'#334155',fontWeight:500}}>{j.hiringManagerName || j.hiringManager?.name || '—'}</span></td><td>{j.designation}</td><td><strong>{j.openings}</strong> vacancy</td><td>{j.employmentType}</td><td>{j.experience}</td><td><span style={{fontWeight:'700',color:'#EA580C'}}>{j.applicantCount}</span> applicants</td><td><span className={'rec-badge '+j.status.toLowerCase().replace(' ','_')}>{j.status}</span></td><td><div className="rec-actions-wrap"><button type="button" className="rec-btn-sm view" onClick={()=>handleOpenCreateJob(j)}>Edit</button><button type="button" className="rec-btn-sm interview" onClick={()=>{setSelectedDept(j.department);setActiveTab('candidates');}}>Candidates</button></div></td></tr>)}</tbody></table></div>}
             </div>
           </div>
         )}
@@ -2751,14 +2790,45 @@ export default function Recruitment() {
                 <div className="hr-form-group"><label>Job Title *</label><input type="text" required placeholder="e.g. Senior Frontend Engineer" value={jobForm.title} onChange={e=>setJobForm({...jobForm,title:e.target.value})}/></div>
                 <div className="hr-form-group"><label>Department *</label><select required value={jobForm.department} onChange={e=>setJobForm({...jobForm,department:e.target.value})}>{OFFICIAL_DEPARTMENTS.map(d=><option key={d} value={d}>{d}</option>)}</select></div>
                 <div className="hr-form-group"><label>Designation *</label><input type="text" required placeholder="e.g. React Developer" value={jobForm.designation} onChange={e=>setJobForm({...jobForm,designation:e.target.value})}/></div>
+                <div className="hr-form-group">
+                  <label>Hiring Manager</label>
+                  <select
+                    value={jobForm.hiringManager || ''}
+                    onChange={(e) => {
+                      const selectedId = e.target.value;
+                      const foundEmp = hrEmployees.find((emp) => String(emp._id) === String(selectedId));
+                      setJobForm({
+                        ...jobForm,
+                        hiringManager: selectedId,
+                        hiringManagerName: foundEmp ? foundEmp.name : '',
+                      });
+                    }}
+                  >
+                    <option value="">-- Select Hiring Manager --</option>
+                    {hrEmployees.map((emp) => (
+                      <option key={emp._id} value={emp._id}>
+                        {emp.name} {emp.designation ? `(${emp.designation})` : ''} - {emp.department}
+                      </option>
+                    ))}
+                  </select>
+                </div>
                 <div className="hr-form-group"><label>Number of Openings *</label><input type="number" min="1" required value={jobForm.openings} onChange={e=>setJobForm({...jobForm,openings:Number(e.target.value)})}/></div>
                 <div className="hr-form-group"><label>Employment Type</label><select value={jobForm.employmentType} onChange={e=>setJobForm({...jobForm,employmentType:e.target.value})}><option>Full Time</option><option>Part Time</option><option>Intern</option><option>Contract</option></select></div>
                 <div className="hr-form-group"><label>Priority</label><select value={jobForm.priority} onChange={e=>setJobForm({...jobForm,priority:e.target.value})}><option>Low</option><option>Medium</option><option>High</option><option>Urgent</option></select></div>
                 <div className="hr-form-group"><label>Salary Range / CTC</label><input type="text" placeholder="e.g. 8-12 LPA" value={jobForm.salaryRange} onChange={e=>setJobForm({...jobForm,salaryRange:e.target.value})}/></div>
                 <div className="hr-form-group"><label>Experience Required</label><input type="text" placeholder="e.g. 2-4 Years" value={jobForm.experience} onChange={e=>setJobForm({...jobForm,experience:e.target.value})}/></div>
-                <div className="hr-form-group full-width"><label>Job Description &amp; Responsibilities</label><textarea rows={3} value={jobForm.description} onChange={e=>setJobForm({...jobForm,description:e.target.value})}/></div>
-                <div className="hr-form-group full-width"><label>Requirements &amp; Skills</label><textarea rows={2} value={jobForm.requirements} onChange={e=>setJobForm({...jobForm,requirements:e.target.value})}/></div>
                 <div className="hr-form-group"><label>Status</label><select value={jobForm.status} onChange={e=>setJobForm({...jobForm,status:e.target.value})}><option>Open</option><option>Draft</option><option>On Hold</option><option>Closed</option></select></div>
+                <div className="hr-form-group full-width">
+                  <label>Required Skills (comma separated)</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. React, Node.js, MongoDB, REST APIs"
+                    value={jobForm.requiredSkills || ''}
+                    onChange={(e) => setJobForm({ ...jobForm, requiredSkills: e.target.value })}
+                  />
+                </div>
+                <div className="hr-form-group full-width"><label>Job Description &amp; Responsibilities</label><textarea rows={3} value={jobForm.description} onChange={e=>setJobForm({...jobForm,description:e.target.value})}/></div>
+                <div className="hr-form-group full-width"><label>Requirements &amp; Qualifications</label><textarea rows={2} value={jobForm.requirements} onChange={e=>setJobForm({...jobForm,requirements:e.target.value})}/></div>
               </div></div>
               <div className="hr-modal-footer"><button type="button" className="hr-btn-secondary" onClick={()=>setShowJobModal(false)}>Cancel</button><button type="submit" className="hr-btn-primary" disabled={submitting}>{submitting?'Saving...':selectedJob?'Save Changes':'Publish Job'}</button></div>
               </form>

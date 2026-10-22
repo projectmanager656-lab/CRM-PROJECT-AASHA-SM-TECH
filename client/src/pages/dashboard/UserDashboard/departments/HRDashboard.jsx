@@ -92,6 +92,10 @@ export default function HRDashboard() {
   const [leaveRequests, setLeaveRequests] = useState([]);
   const [payrollRecords, setPayrollRecords] = useState([]);
   const [notifications, setNotifications] = useState([]);
+  const [recruitmentSummary, setRecruitmentSummary] = useState(null);
+  const [overviewMetrics, setOverviewMetrics] = useState(null);
+  const [tasks, setTasks] = useState([]);
+  const [projects, setProjects] = useState([]);
 
   const todayDateStr = useMemo(() => getTodayDateStr(), []);
 
@@ -100,12 +104,16 @@ export default function HRDashboard() {
     setLoading(true);
 
     const requests = [
+      apiClient.get('/reports/hr/overview').catch(() => ({ data: { data: null } })),
       apiClient.get('/users').catch(() => ({ data: { data: [] } })),
       apiClient.get('/admin/departments').catch(() => apiClient.get('/departments')).catch(() => ({ data: { data: [] } })),
       apiClient.get('/attendance', { params: { date: todayDateStr } }).catch(() => ({ data: { data: [] } })),
       apiClient.get('/leave-requests').catch(() => ({ data: { data: [] } })),
       apiClient.get('/payroll', { params: { month: new Date().toISOString().slice(0, 7) } }).catch(() => ({ data: { data: [] } })),
       apiClient.get('/notifications').catch(() => ({ data: { data: [] } })),
+      apiClient.get('/recruitment/summary').catch(() => ({ data: { data: null } })),
+      apiClient.get('/tasks').catch(() => ({ data: { data: [] } })),
+      apiClient.get('/projects').catch(() => ({ data: { data: [] } })),
     ];
 
     Promise.allSettled(requests).then((results) => {
@@ -113,12 +121,16 @@ export default function HRDashboard() {
 
       const getData = (res) => (res.status === 'fulfilled' && res.value?.data?.data ? res.value.data.data : []);
 
-      setEmployees(getData(results[0]));
-      setDepartments(getData(results[1]));
-      setTodayAttendance(getData(results[2]));
-      setLeaveRequests(getData(results[3]));
-      setPayrollRecords(getData(results[4]));
-      setNotifications(getData(results[5]));
+      setOverviewMetrics(results[0]?.status === 'fulfilled' ? results[0].value?.data?.data || null : null);
+      setEmployees(getData(results[1]));
+      setDepartments(getData(results[2]));
+      setTodayAttendance(getData(results[3]));
+      setLeaveRequests(getData(results[4]));
+      setPayrollRecords(getData(results[5]));
+      setNotifications(getData(results[6]));
+      setRecruitmentSummary(results[7]?.status === 'fulfilled' ? results[7].value?.data?.data || null : null);
+      setTasks(getData(results[8]));
+      setProjects(getData(results[9]));
       setLoading(false);
     });
 
@@ -139,22 +151,28 @@ export default function HRDashboard() {
     );
   }, [employees]);
 
-  const totalEmployeesCount = activeEmployees.length;
+  const totalEmployeesCount = overviewMetrics?.totalEmployees ?? activeEmployees.length;
 
   // 2. Present Today from real attendance records
   const presentCount = useMemo(() => {
+    if (overviewMetrics?.todayAttendance?.present !== undefined) {
+      return overviewMetrics.todayAttendance.present;
+    }
     return todayAttendance.filter((a) => a.status === 'Present' || a.status === 'Late' || a.status === 'Half Day').length;
-  }, [todayAttendance]);
+  }, [overviewMetrics, todayAttendance]);
 
   // 3. On Leave Today from approved leave requests
   const onLeaveCount = useMemo(() => {
+    if (overviewMetrics?.leaveMetrics?.onLeaveToday !== undefined) {
+      return overviewMetrics.leaveMetrics.onLeaveToday;
+    }
     return leaveRequests.filter((l) => {
       if (l.status !== 'Approved') return false;
       const start = l.startDate ? String(l.startDate).slice(0, 10) : '';
       const end = l.endDate ? String(l.endDate).slice(0, 10) : '';
       return start <= todayDateStr && todayDateStr <= end;
     }).length;
-  }, [leaveRequests, todayDateStr]);
+  }, [overviewMetrics, leaveRequests, todayDateStr]);
 
   // 4. Absent Today
   const explicitAbsentCount = useMemo(() => {
@@ -214,6 +232,17 @@ export default function HRDashboard() {
   }, [activeEmployees]);
 
   const maxDeptCount = Math.max(...departmentHeadcounts.map((d) => d.count), 1);
+
+  // Operational Module Metrics from Real MongoDB Atlas Collections
+  const openPositionsCount = overviewMetrics?.recruitmentMetrics?.openPositions ?? recruitmentSummary?.openPositions ?? 0;
+  const totalCandidatesCount = overviewMetrics?.recruitmentMetrics?.totalCandidates ?? recruitmentSummary?.totalApplicants ?? 0;
+  const totalTasksCount = overviewMetrics?.taskMetrics?.total ?? tasks.length;
+  const completedTasksCount = overviewMetrics?.taskMetrics?.completed ?? tasks.filter((t) => t.status === 'Completed').length;
+  const inProgressTasksCount = overviewMetrics?.taskMetrics?.inProgress ?? tasks.filter((t) => t.status === 'In Progress').length;
+  const pendingTasksCount = overviewMetrics?.taskMetrics?.pending ?? tasks.filter((t) => t.status === 'Pending').length;
+  const totalProjectsCount = overviewMetrics?.projectMetrics?.total ?? projects.length;
+  const activeProjectsCount = overviewMetrics?.projectMetrics?.active ?? projects.filter((p) => p.status === 'Active').length;
+  const completedProjectsCount = overviewMetrics?.projectMetrics?.completed ?? projects.filter((p) => p.status === 'Completed').length;
 
   return (
     <UserLayout pageTitle="HR Dashboard">
@@ -305,6 +334,80 @@ export default function HRDashboard() {
               <span className="hr-kpi-title">Pending Leaves</span>
               <strong className="hr-kpi-value">{pendingLeavesCount}</strong>
             </div>
+          </div>
+        </div>
+
+        {/* ─── Core HR Functional Modules Quick Access ─── */}
+        <div className="hr-modules-summary-grid">
+          {/* Module 1: Recruitment */}
+          <div className="hr-module-card" onClick={() => navigate('/user/recruitment')}>
+            <div className="hr-module-card-icon" style={{ background: 'rgba(59, 130, 246, 0.1)', color: '#2563eb' }}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+                <circle cx="9" cy="7" r="4" />
+                <circle cx="19" cy="11" r="2" />
+                <path d="M19 8v1" />
+                <path d="M19 13v1" />
+                <path d="M22 11h-1" />
+                <path d="M17 11h-1" />
+              </svg>
+            </div>
+            <div className="hr-module-card-content">
+              <span className="hr-module-badge">Recruitment</span>
+              <h4>{openPositionsCount} Open {openPositionsCount === 1 ? 'Job' : 'Jobs'}</h4>
+              <p>{totalCandidatesCount} Candidates in Pipeline</p>
+            </div>
+            <span className="hr-module-link">Manage &rarr;</span>
+          </div>
+
+          {/* Module 2: Task Management & Allocation */}
+          <div className="hr-module-card" onClick={() => navigate('/user/task-allocation')}>
+            <div className="hr-module-card-icon" style={{ background: 'rgba(16, 185, 129, 0.1)', color: '#059669' }}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <polyline points="9 11 12 14 22 4" />
+                <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+              </svg>
+            </div>
+            <div className="hr-module-card-content">
+              <span className="hr-module-badge" style={{ background: 'rgba(16, 185, 129, 0.1)', color: '#059669' }}>Task Allocation</span>
+              <h4>{totalTasksCount} Total Tasks</h4>
+              <p>{completedTasksCount} Completed &bull; {inProgressTasksCount} In Progress &bull; {pendingTasksCount} Pending</p>
+            </div>
+            <span className="hr-module-link">Allocate &rarr;</span>
+          </div>
+
+          {/* Module 3: Project Management & Allocation */}
+          <div className="hr-module-card" onClick={() => navigate('/user/project-allocation')}>
+            <div className="hr-module-card-icon" style={{ background: 'rgba(245, 158, 11, 0.1)', color: '#d97706' }}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <polygon points="12 2 2 7 12 12 22 7 12 2" />
+                <polyline points="2 17 12 22 22 17" />
+                <polyline points="2 12 12 17 22 12" />
+              </svg>
+            </div>
+            <div className="hr-module-card-content">
+              <span className="hr-module-badge" style={{ background: 'rgba(245, 158, 11, 0.1)', color: '#d97706' }}>Project Allocation</span>
+              <h4>{totalProjectsCount} Total Projects</h4>
+              <p>{activeProjectsCount} Active &bull; {completedProjectsCount} Completed &bull; Team Allocated</p>
+            </div>
+            <span className="hr-module-link">View Projects &rarr;</span>
+          </div>
+
+          {/* Module 4: Reports & Analytics */}
+          <div className="hr-module-card" onClick={() => navigate('/user/reports')}>
+            <div className="hr-module-card-icon" style={{ background: 'rgba(147, 51, 234, 0.1)', color: '#7c3aed' }}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <line x1="18" y1="20" x2="18" y2="10" />
+                <line x1="12" y1="20" x2="12" y2="4" />
+                <line x1="6" y1="20" x2="6" y2="14" />
+              </svg>
+            </div>
+            <div className="hr-module-card-content">
+              <span className="hr-module-badge" style={{ background: 'rgba(147, 51, 234, 0.1)', color: '#7c3aed' }}>Reports Center</span>
+              <h4>Reports &amp; Analytics</h4>
+              <p>Workforce, Dossiers &amp; Export</p>
+            </div>
+            <span className="hr-module-link">Analytics &rarr;</span>
           </div>
         </div>
 

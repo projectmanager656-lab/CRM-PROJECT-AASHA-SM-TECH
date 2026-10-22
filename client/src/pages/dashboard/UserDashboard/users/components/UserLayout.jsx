@@ -18,7 +18,6 @@ const defaultNavItems = [
   { label: 'Leave Requests', path: '/user/leave-requests', permission: ['hrms', 'leave_requests'] },
   { label: 'HR Support', path: '/user/hr-support' },
   { label: 'Payroll', path: '/user/payroll', permission: ['finance', 'payroll'] },
-  { label: 'Invoices', path: '/user/invoices' },
   { label: 'Documents', path: '/user/documents', permission: ['documents', 'documents'] },
   { label: 'Notifications', path: '/user/notifications', permission: ['communications', 'notifications'] },
   { label: 'Calendar', path: '/user/calendar', permission: ['communications', 'calendar'] },
@@ -46,16 +45,39 @@ const hrNavItems = [
 ];
 
 const bdNavItems = [
-  { label: 'Dashboard', path: '/dashboard/business-development' },
-  { label: 'Leads & Sales', path: '/user/leads', permission: ['crm', 'leads'] },
-  { label: 'My Clients', path: '/user/clients', permission: ['crm', 'clients'] },
-  { label: 'My Projects', path: '/user/projects', permission: ['projects', 'projects'] },
-  { label: 'My Tasks', path: '/user/tasks', permission: ['projects', 'tasks'] },
-  { label: 'HR Support', path: '/user/hr-support' },
-  { label: 'Notifications', path: '/user/notifications', permission: ['communications', 'notifications'] },
-  { label: 'Calendar', path: '/user/calendar', permission: ['communications', 'calendar'] },
-  { label: 'Settings', path: '/user/settings' },
+  { label: 'Dashboard', path: '/dashboard/business-development?tab=dashboard', tab: 'dashboard' },
+  { label: 'Leads & Sales', path: '/dashboard/business-development?tab=leads', tab: 'leads' },
+  { label: 'Clients', path: '/dashboard/business-development?tab=clients', tab: 'clients' },
+  { label: 'Activities', path: '/dashboard/business-development?tab=activities', tab: 'activities' },
+  { label: 'Meetings', path: '/dashboard/business-development?tab=meetings', tab: 'meetings' },
+  { label: 'Commercial Documents', path: '/dashboard/business-development?tab=commercial-documents', tab: 'commercial-documents' },
+  { label: 'Deals', path: '/dashboard/business-development?tab=deals', tab: 'deals' },
+  { label: 'Handover', path: '/dashboard/business-development?tab=handover', tab: 'handover' },
+  { label: 'My Projects', path: '/dashboard/business-development?tab=projects', tab: 'projects' },
+  { label: 'My Tasks', path: '/dashboard/business-development?tab=tasks', tab: 'tasks' },
+  { label: 'Targets', path: '/dashboard/business-development?tab=targets', tab: 'targets' },
+  { label: 'Pricing Matrix', path: '/dashboard/business-development?tab=pricing', tab: 'pricing' },
+  { label: 'Reports & Analytics', path: '/dashboard/business-development?tab=reports', tab: 'reports' },
 ];
+
+const bdNavIcons = {
+  dashboard: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="7" height="9" rx="1" /><rect x="14" y="3" width="7" height="5" rx="1" /><rect x="14" y="12" width="7" height="9" rx="1" /><rect x="3" y="16" width="7" height="5" rx="1" /></svg>,
+  leads: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="8.5" cy="7" r="4" /><line x1="20" y1="8" x2="20" y2="14" /><line x1="23" y1="11" x2="17" y2="11" /></svg>,
+  clients: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></svg>,
+  recommendations: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg>,
+  activities: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>,
+  meetings: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2" /><line x1="16" y1="2" x2="16" y2="6" /><line x1="8" y1="2" x2="8" y2="6" /><line x1="3" y1="10" x2="21" y2="10" /><path d="m9 16 2 2 4-4" /></svg>,
+  'commercial-documents': <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>,
+  proposals: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>,
+  quotations: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="1" x2="12" y2="23" /><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" /></svg>,
+  deals: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>,
+  handover: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="16 16 12 12 8 16"/><line x1="12" y1="12" x2="12" y2="21"/><path d="M20.39 18.39A5 5 0 0 0 18 9h-1.26A8 8 0 1 0 3 16.3"/></svg>,
+  projects: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" /><path d="M12 11v6" /><path d="M9 14h6" /></svg>,
+  tasks: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 11l3 3L22 4" /><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" /></svg>,
+  targets: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>,
+  pricing: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="9" y1="21" x2="9" y2="9"/></svg>,
+  reports: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="20" x2="18" y2="10" /><line x1="12" y1="20" x2="12" y2="4" /><line x1="6" y1="20" x2="6" y2="14" /><path d="M4 19h16" /></svg>,
+};
 
 const digitalMarketingNavItems = [
   { label: 'Dashboard', path: '/dashboard/digital-marketing' },
@@ -85,23 +107,18 @@ const videoEditorNavItems = [
 ];
 
 const financeNavItems = [
-  { label: 'Overview', path: '/dashboard/finance?tab=overview', tab: 'overview' },
+  { label: 'Finance Dashboard', path: '/dashboard/finance?tab=overview', tab: 'overview' },
   { label: 'Client Financial Master', path: '/dashboard/finance?tab=clients', tab: 'clients' },
   { label: 'Proposals / Quotations', path: '/dashboard/finance?tab=proposals', tab: 'proposals' },
   { label: 'Invoices', path: '/dashboard/finance?tab=invoices', tab: 'invoices' },
   { label: 'Payment Recovery', path: '/dashboard/finance?tab=recovery', tab: 'recovery' },
   { label: 'Income Management', path: '/dashboard/finance?tab=income', tab: 'income' },
   { label: 'Expense Management', path: '/dashboard/finance?tab=expenses', tab: 'expenses' },
-  { label: 'Bank Accounts & Transactions', path: '/dashboard/finance?tab=banking', tab: 'banking' },
+  { label: 'Company Bank Accounts', path: '/dashboard/finance?tab=banking', tab: 'banking' },
   { label: 'Cash Flow', path: '/dashboard/finance?tab=cashflow', tab: 'cashflow' },
   { label: 'Vendor Management', path: '/dashboard/finance?tab=vendors', tab: 'vendors' },
-  { label: 'Payroll & F&F Integration', path: '/dashboard/finance?tab=payroll', tab: 'payroll' },
-  { label: 'Payment Requests', path: '/dashboard/finance?tab=requests', tab: 'requests' },
-  { label: 'General Ledger', path: '/dashboard/finance?tab=ledger', tab: 'ledger' },
-  { label: 'Bank Reconciliation', path: '/dashboard/finance?tab=reconciliation', tab: 'reconciliation' },
-  { label: 'Financial Reports', path: '/dashboard/finance?tab=reports', tab: 'reports' },
-  { label: 'Audit History', path: '/dashboard/finance?tab=audit', tab: 'audit' },
-  { label: 'Finance Configuration', path: '/dashboard/finance?tab=settings', tab: 'settings' },
+  { label: 'Payroll', path: '/dashboard/finance?tab=payroll', tab: 'payroll' },
+  { label: 'Reports & Analytics', path: '/dashboard/finance?tab=reports-analytics', tab: 'reports-analytics' },
 ];
 
 const financeNavIcons = {
@@ -115,11 +132,17 @@ const financeNavIcons = {
   banking: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="3" y1="21" x2="21" y2="21"/><line x1="3" y1="10" x2="21" y2="10"/><polyline points="5 10 5 21"/><polyline points="19 10 19 21"/><polyline points="10 10 10 21"/><polyline points="14 10 14 21"/><polygon points="12 2 2 7 22 7 12 2"/></svg>,
   cashflow: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>,
   vendors: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="2" y="7" width="20" height="14" rx="2" ry="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>,
+  'vendor-bills': <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>,
   payroll: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="2" y="5" width="20" height="14" rx="2" /><line x1="2" y1="10" x2="22" y2="10" /><path d="M7 15h2"/><path d="M15 15h2"/></svg>,
+  salary: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><circle cx="12" cy="12" r="3"/><line x1="2" y1="10" x2="6" y2="10"/><line x1="18" y1="10" x2="22" y2="10"/><line x1="2" y1="14" x2="6" y2="14"/><line x1="18" y1="14" x2="22" y2="14"/></svg>,
   requests: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="m9 15 2 2 4-4"/></svg>,
+  'client-expenses': <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><line x1="18" y1="8" x2="23" y2="8"/><line x1="23" y1="11" x2="18" y2="11"/></svg>,
+  'office-expenses': <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>,
+  'project-expenses': <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><line x1="12" y1="11" x2="12" y2="17"/><line x1="9" y1="14" x2="15" y2="14"/></svg>,
   ledger: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><line x1="9" y1="7" x2="15" y2="7"/><line x1="9" y1="11" x2="15" y2="11"/></svg>,
   reconciliation: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m16 16 2 2 4-4"/><path d="M21 10V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l2-1.14"/></svg>,
   reports: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="20" x2="18" y2="10" /><line x1="12" y1="20" x2="12" y2="4" /><line x1="6" y1="20" x2="6" y2="14" /></svg>,
+  'reports-analytics': <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="20" x2="18" y2="10" /><line x1="12" y1="20" x2="12" y2="4" /><line x1="6" y1="20" x2="6" y2="14" /><path d="M4 19h16" /></svg>,
   audit: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>,
   settings: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" /></svg>,
 };
@@ -187,6 +210,15 @@ export default function UserLayout({ children, pageTitle, pageSubtitle = 'Employ
       !location.pathname.startsWith('/admin') &&
       !location.pathname.startsWith('/dashboard/hr'));
 
+  const isBDPage =
+    location.pathname.startsWith('/dashboard/business-development') ||
+    location.pathname.startsWith('/dashboard/sales') ||
+    ((String(user?.department || '').trim().toLowerCase() === 'business development' ||
+      String(user?.department || '').trim().toLowerCase() === 'sales') &&
+      !location.pathname.startsWith('/admin') &&
+      !location.pathname.startsWith('/dashboard/hr') &&
+      !location.pathname.startsWith('/dashboard/finance'));
+
   const [unreadNotifications, setUnreadNotifications] = useState(0);
   const [latestNotification, setLatestNotification] = useState(null);
   const [showNotificationPopup, setShowNotificationPopup] = useState(false);
@@ -253,7 +285,12 @@ export default function UserLayout({ children, pageTitle, pageSubtitle = 'Employ
     .slice(0, 2)
     .toUpperCase();
 
-  if ((user?.role === 'admin' || user?.role === 'super_admin') && !location.pathname.startsWith('/dashboard/finance')) {
+  if (
+    (user?.role === 'admin' || user?.role === 'super_admin') &&
+    !location.pathname.startsWith('/dashboard/finance') &&
+    !location.pathname.startsWith('/dashboard/business-development') &&
+    !location.pathname.startsWith('/dashboard/sales')
+  ) {
     return (
       <AdminLayout pageTitle={pageTitle} pageSubtitle={pageSubtitle}>
         {children}
@@ -262,21 +299,27 @@ export default function UserLayout({ children, pageTitle, pageSubtitle = 'Employ
   }
 
   return (
-    <div className={`user-layout-shell ${isFinancePage ? 'finance-shell' : ''}`}>
-      <aside className={`user-layout-sidebar ${isFinancePage ? 'finance-sidebar' : ''}`}>
+    <div className={`user-layout-shell ${isFinancePage ? 'finance-shell' : ''} ${isBDPage ? 'bd-shell' : ''}`}>
+      <aside className={`user-layout-sidebar ${isFinancePage ? 'finance-sidebar' : ''} ${isBDPage ? 'bd-sidebar' : ''}`}>
         <div className="user-employee-logo-container">
           <img className="user-employee-logo" src="/aasha-logo-new.jpg" alt="ASHA SM TECHNOLOGIES" />
         </div>
 
-        <nav className={`user-sidebar-nav ${isFinancePage ? 'finance-nav' : ''}`} aria-label="User navigation">
+        <nav className={`user-sidebar-nav ${isFinancePage ? 'finance-nav' : ''} ${isBDPage ? 'bd-nav' : ''}`} aria-label="User navigation">
           {isFinancePage ? (
             <>
               <div className="finance-sidebar-section-title">FINANCE</div>
 
               {financeNavItems.map((item) => {
+                const normalizedTab =
+                  currentTab === 'vendor-bills'
+                    ? 'vendors'
+                    : currentTab === 'salary' || currentTab === 'requests'
+                    ? 'payroll'
+                    : currentTab || 'overview';
                 const isItemActive =
                   location.pathname.startsWith('/dashboard/finance') &&
-                  (currentTab === item.tab || (!currentTab && item.tab === 'overview'));
+                  item.tab === normalizedTab;
                 return (
                   <Link
                     key={item.tab}
@@ -288,14 +331,45 @@ export default function UserLayout({ children, pageTitle, pageSubtitle = 'Employ
                   </Link>
                 );
               })}
-
-              <Link
-                to="/user/documents"
-                className={`user-nav-item fin-nav-item ${location.pathname === '/user/documents' ? 'active' : ''}`}
+            </>
+          ) : isBDPage ? (
+            <>
+              <div
+                className="user-sidebar-section-title"
+                style={{
+                  color: '#94a3b8',
+                  fontSize: '0.68rem',
+                  fontWeight: 700,
+                  letterSpacing: '0.08em',
+                  padding: '0.5rem 0.85rem 0.35rem',
+                }}
               >
-                <span className="nav-item-icon fin-nav-icon" aria-hidden="true">{navIcons['/user/documents']}</span>
-                <span className="nav-item-text fin-nav-text">Documents</span>
-              </Link>
+                LEADS & SALES (BD)
+              </div>
+
+              {bdNavItems.map((item) => {
+                const isItemActive =
+                  (location.pathname.startsWith('/dashboard/business-development') && (
+                    (item.tab === 'dashboard' && (!currentTab || currentTab === 'dashboard')) ||
+                    (item.tab === currentTab) ||
+                    (item.tab === 'commercial-documents' && (currentTab === 'commercial-documents' || currentTab === 'proposals' || currentTab === 'quotations'))
+                  )) ||
+                  (item.tab === 'leads' && location.pathname.startsWith('/user/leads')) ||
+                  (item.tab === 'clients' && location.pathname.startsWith('/user/clients')) ||
+                  (item.tab === 'projects' && location.pathname.startsWith('/user/projects')) ||
+                  (item.tab === 'tasks' && location.pathname.startsWith('/user/tasks'));
+
+                return (
+                  <Link
+                    key={item.tab}
+                    to={item.path}
+                    className={`user-nav-item bd-nav-item ${isItemActive ? 'active' : ''}`}
+                  >
+                    <span className="nav-item-icon bd-nav-icon" aria-hidden="true">{bdNavIcons[item.tab]}</span>
+                    <span className="nav-item-text bd-nav-text">{item.label}</span>
+                  </Link>
+                );
+              })}
             </>
           ) : (
             getNavItemsForDept(user?.department)
@@ -314,6 +388,30 @@ export default function UserLayout({ children, pageTitle, pageSubtitle = 'Employ
               ))
           )}
         </nav>
+
+        {isFinancePage && (
+          <div className="finance-sidebar-footer">
+            <div className="fin-sidebar-footer-badge">
+              <span className="fin-sidebar-status-dot"></span>
+              <div className="fin-sidebar-footer-info">
+                <span className="fin-sidebar-company-tag">AASHA SM TECH</span>
+                <span className="fin-sidebar-edition">Finance Hub • Active</span>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {isBDPage && (
+          <div className="finance-sidebar-footer" style={{ borderTop: '1px solid rgba(255, 255, 255, 0.08)', padding: '0.75rem 1rem' }}>
+            <div className="fin-sidebar-footer-badge" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <span className="fin-sidebar-status-dot" style={{ width: '8px', height: '8px', borderRadius: '50%', background: '#22c55e', display: 'inline-block' }}></span>
+              <div className="fin-sidebar-footer-info">
+                <span className="fin-sidebar-company-tag" style={{ display: 'block', fontSize: '0.72rem', fontWeight: 'bold', color: '#ffffff' }}>ASHA SM TECHNOLOGIES</span>
+                <span className="fin-sidebar-edition" style={{ display: 'block', fontSize: '0.68rem', color: '#94a3b8' }}>BD Hub • Atlas Connected</span>
+              </div>
+            </div>
+          </div>
+        )}
       </aside>
 
       <main className="user-layout-content">

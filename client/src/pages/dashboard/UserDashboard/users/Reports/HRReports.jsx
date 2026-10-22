@@ -56,6 +56,8 @@ export default function HRReports() {
   const [performanceReviews, setPerformanceReviews] = useState([]);
   const [candidates, setCandidates] = useState([]);
   const [assets, setAssets] = useState([]);
+  const [tasks, setTasks] = useState([]);
+  const [projects, setProjects] = useState([]);
 
   // Department Analytics state
   const [selectedDeptName, setSelectedDeptName] = useState('Tech');
@@ -89,6 +91,8 @@ export default function HRReports() {
         perfRes,
         candRes,
         assetRes,
+        tasksRes,
+        projRes,
       ] = await Promise.all([
         apiClient.get('/reports/hr/overview').catch(() => ({ data: { data: null } })),
         apiClient.get('/users').catch(() => ({ data: { data: [] } })),
@@ -99,6 +103,8 @@ export default function HRReports() {
         apiClient.get('/performance').catch(() => ({ data: { data: [] } })),
         apiClient.get('/recruitment/candidates').catch(() => ({ data: { data: [] } })),
         apiClient.get('/assets').catch(() => ({ data: { data: { assets: [] } } })),
+        apiClient.get('/tasks').catch(() => ({ data: { data: [] } })),
+        apiClient.get('/projects').catch(() => ({ data: { data: [] } })),
       ]);
 
       setOverviewData(overviewRes.data?.data || null);
@@ -112,6 +118,8 @@ export default function HRReports() {
       setPerformanceReviews(perfRes.data?.data || []);
       setCandidates(candRes.data?.data || []);
       setAssets(assetRes.data?.data?.assets || assetRes.data?.data || []);
+      setTasks(tasksRes.data?.data || []);
+      setProjects(projRes.data?.data || []);
 
       if (allEmps.length > 0 && !selectedEmployeeId) {
         setSelectedEmployeeId(allEmps[0]._id);
@@ -257,6 +265,38 @@ export default function HRReports() {
     });
   }, [assets, searchTerm, filterDept, filterStatus]);
 
+  const filteredTasks = useMemo(() => {
+    return tasks.filter((t) => {
+      const assignedName = t.assignedTo ? `${t.assignedTo.firstName || ''} ${t.assignedTo.lastName || ''}`.trim() || t.assignedTo.email : '';
+      const projName = t.projectId?.name || '';
+      const matchesSearch = !searchTerm ||
+        (t.title && t.title.toLowerCase().includes(searchTerm.toLowerCase())) ||
+        (t.description && t.description.toLowerCase().includes(searchTerm.toLowerCase())) ||
+        assignedName.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        projName.toLowerCase().includes(searchTerm.toLowerCase());
+      const matchesDept = filterDept === 'All' || (t.department && t.department.toLowerCase() === filterDept.toLowerCase());
+      const matchesStatus = filterStatus === 'All' || (t.status && t.status.toLowerCase() === filterStatus.toLowerCase());
+
+      return matchesSearch && matchesDept && matchesStatus;
+    });
+  }, [tasks, searchTerm, filterDept, filterStatus]);
+
+  const filteredProjects = useMemo(() => {
+    return projects.filter((p) => {
+      const ownerName = p.owner ? `${p.owner.firstName || ''} ${p.owner.lastName || ''}`.trim() || p.owner.email : '';
+      const clientName = p.clientId?.companyName || p.clientId?.clientName || '';
+      const matchesSearch = !searchTerm ||
+        (p.name && p.name.toLowerCase().includes(searchTerm.toLowerCase())) ||
+        (p.description && p.description.toLowerCase().includes(searchTerm.toLowerCase())) ||
+        ownerName.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        clientName.toLowerCase().includes(searchTerm.toLowerCase());
+      const matchesDept = filterDept === 'All' || (p.department && p.department.toLowerCase() === filterDept.toLowerCase());
+      const matchesStatus = filterStatus === 'All' || (p.status && p.status.toLowerCase() === filterStatus.toLowerCase());
+
+      return matchesSearch && matchesDept && matchesStatus;
+    });
+  }, [projects, searchTerm, filterDept, filterStatus]);
+
   // Helper to auto-fit Excel column widths
   const autoFitColumns = (jsonRows) => {
     if (!jsonRows || jsonRows.length === 0) return [];
@@ -291,6 +331,8 @@ export default function HRReports() {
           { 'Metric Category': 'Average Performance Score', 'Metric Value': overviewData?.performanceMetrics?.averageScore ? `${overviewData.performanceMetrics.averageScore} / 5.0` : '—', 'Notes / Subtext': `${overviewData?.performanceMetrics?.totalReviews || 0} Reviews Completed` },
           { 'Metric Category': 'Open Job Requisitions', 'Metric Value': overviewData?.recruitmentMetrics?.openPositions || 0, 'Notes / Subtext': `${overviewData?.recruitmentMetrics?.totalCandidates || 0} Candidates in pipeline` },
           { 'Metric Category': 'Corporate Asset Fleet Valuation (INR)', 'Metric Value': overviewData?.assetMetrics?.totalValuation || 0, 'Notes / Subtext': `${overviewData?.assetMetrics?.total || 0} Total Assets` },
+          { 'Metric Category': 'Total Tasks Assigned', 'Metric Value': overviewData?.taskMetrics?.total || 0, 'Notes / Subtext': `${overviewData?.taskMetrics?.completed || 0} Completed (${overviewData?.taskMetrics?.completionRate || 0}%), ${overviewData?.taskMetrics?.overdue || 0} Overdue` },
+          { 'Metric Category': 'Total Projects Managed', 'Metric Value': overviewData?.projectMetrics?.total || 0, 'Notes / Subtext': `${overviewData?.projectMetrics?.active || 0} Active, ${overviewData?.projectMetrics?.totalMembersAllocated || 0} Members Allocated` },
         ];
         const wsKPI = XLSX.utils.json_to_sheet(kpiRows);
         wsKPI['!cols'] = autoFitColumns(kpiRows);
@@ -440,6 +482,42 @@ export default function HRReports() {
         const ws = XLSX.utils.json_to_sheet(rows);
         ws['!cols'] = autoFitColumns(rows);
         XLSX.utils.book_append_sheet(wb, ws, 'Asset Inventory');
+
+      } else if (activeTab === 'tasks') {
+        filename = `HR_Task_Allocation_Report_${dateStamp}.xlsx`;
+        const rows = filteredTasks.map((t) => ({
+          'Task Title': t.title,
+          'Project': t.projectId?.name || t.projectId || 'Unassigned',
+          'Department': t.department || '—',
+          'Assigned Employee': t.assignedTo ? `${t.assignedTo.firstName || ''} ${t.assignedTo.lastName || ''}`.trim() || t.assignedTo.email : 'Unassigned',
+          'Priority': t.priority || 'Medium',
+          'Status': t.status || 'Pending',
+          'Due Date': formatDate(t.dueDate),
+          'Created By': t.createdBy ? `${t.createdBy.firstName || ''} ${t.createdBy.lastName || ''}`.trim() || t.createdBy.email : 'System',
+        }));
+        const ws = XLSX.utils.json_to_sheet(rows);
+        ws['!cols'] = autoFitColumns(rows);
+        XLSX.utils.book_append_sheet(wb, ws, 'Task Allocation');
+
+      } else if (activeTab === 'projects') {
+        filename = `HR_Project_Allocation_Report_${dateStamp}.xlsx`;
+        const rows = filteredProjects.map((p) => ({
+          'Project Name': p.name,
+          'Client': p.clientId?.companyName || p.clientId?.clientName || 'Internal',
+          'Category': p.category || 'Development',
+          'Department': p.department || 'Tech',
+          'Project Manager / Owner': p.owner ? `${p.owner.firstName || ''} ${p.owner.lastName || ''}`.trim() || p.owner.email : '—',
+          'Allocated Team Members': Array.isArray(p.sharedWith) ? p.sharedWith.length : 0,
+          'Budget (INR)': p.budget || 0,
+          'Actual Cost (INR)': p.actualCost || 0,
+          'Progress (%)': `${p.progress || 0}%`,
+          'Status': p.status || 'Active',
+          'Start Date': formatDate(p.startDate),
+          'Deadline': formatDate(p.endDate || p.deadline),
+        }));
+        const ws = XLSX.utils.json_to_sheet(rows);
+        ws['!cols'] = autoFitColumns(rows);
+        XLSX.utils.book_append_sheet(wb, ws, 'Project Allocation');
 
       } else if (activeTab === 'department_analytics' && deptAnalyticsData) {
         filename = `HR_Department_${deptAnalyticsData.departmentName}_Analytics_${dateStamp}.xlsx`;
@@ -729,6 +807,20 @@ export default function HRReports() {
             </button>
             <button
               type="button"
+              className={`hr-rep-tab-btn ${activeTab === 'tasks' ? 'active' : ''}`}
+              onClick={() => setActiveTab('tasks')}
+            >
+              📋 Tasks ({tasks.length})
+            </button>
+            <button
+              type="button"
+              className={`hr-rep-tab-btn ${activeTab === 'projects' ? 'active' : ''}`}
+              onClick={() => setActiveTab('projects')}
+            >
+              🚀 Projects ({projects.length})
+            </button>
+            <button
+              type="button"
               className={`hr-rep-tab-btn ${activeTab === 'department_analytics' ? 'active' : ''}`}
               onClick={() => setActiveTab('department_analytics')}
             >
@@ -944,6 +1036,41 @@ export default function HRReports() {
                       <strong className="hr-rep-kpi-value">{Object.keys(overviewData.departmentHeadcounts || {}).length || 6}</strong>
                     </div>
                   </div>
+
+                  {/* Card 9: Task Allocation */}
+                  <div className="hr-rep-kpi-card emerald" onClick={() => setActiveTab('tasks')}>
+                    <div className="hr-rep-kpi-icon">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                        <polyline points="9 11 12 14 22 4" />
+                        <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+                      </svg>
+                    </div>
+                    <div className="hr-rep-kpi-body">
+                      <span className="hr-rep-kpi-label">Tasks Allocated</span>
+                      <strong className="hr-rep-kpi-value">{overviewData.taskMetrics?.total ?? tasks.length}</strong>
+                      <span style={{ fontSize: '0.72rem', color: '#059669', fontWeight: 600 }}>
+                        {overviewData.taskMetrics?.completed ?? 0} Done ({overviewData.taskMetrics?.completionRate ?? 0}%)
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Card 10: Project Allocation */}
+                  <div className="hr-rep-kpi-card blue" onClick={() => setActiveTab('projects')}>
+                    <div className="hr-rep-kpi-icon">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                        <polygon points="12 2 2 7 12 12 22 7 12 2" />
+                        <polyline points="2 17 12 22 22 17" />
+                        <polyline points="2 12 12 17 22 12" />
+                      </svg>
+                    </div>
+                    <div className="hr-rep-kpi-body">
+                      <span className="hr-rep-kpi-label">Active Projects</span>
+                      <strong className="hr-rep-kpi-value">{overviewData.projectMetrics?.active ?? 0}</strong>
+                      <span style={{ fontSize: '0.72rem', color: '#2563eb', fontWeight: 600 }}>
+                        {overviewData.projectMetrics?.total ?? projects.length} Projects Total
+                      </span>
+                    </div>
+                  </div>
                 </div>
 
                 {/* 4 Visual Breakdown Charts Grid */}
@@ -1068,6 +1195,91 @@ export default function HRReports() {
                           <small>Under Maintenance</small>
                         </div>
                       </div>
+                    </div>
+                  </div>
+
+                  {/* Chart 5: Task Status & Priority Allocation */}
+                  <div className="hr-rep-chart-card">
+                    <div className="hr-rep-card-title-row">
+                      <h4>Task Allocation & Status</h4>
+                      <span className="hr-rep-chart-badge emerald">{overviewData.taskMetrics?.total || tasks.length} Tasks</span>
+                    </div>
+                    <div className="hr-rep-pulse-stats">
+                      <div className="hr-rep-pulse-item green">
+                        <div>
+                          <strong>{overviewData.taskMetrics?.completed || 0}</strong>
+                          <small>Completed ({overviewData.taskMetrics?.completionRate || 0}%)</small>
+                        </div>
+                      </div>
+                      <div className="hr-rep-pulse-item purple">
+                        <div>
+                          <strong>{overviewData.taskMetrics?.inProgress || 0}</strong>
+                          <small>In Progress</small>
+                        </div>
+                      </div>
+                      <div className="hr-rep-pulse-item yellow">
+                        <div>
+                          <strong>{overviewData.taskMetrics?.pending || 0}</strong>
+                          <small>Pending</small>
+                        </div>
+                      </div>
+                      <div className="hr-rep-pulse-item red">
+                        <div>
+                          <strong>{overviewData.taskMetrics?.overdue || 0}</strong>
+                          <small>Overdue</small>
+                        </div>
+                      </div>
+                    </div>
+                    <div style={{ marginTop: '0.85rem', display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                      {Object.entries(overviewData.taskMetrics?.byPriority || {}).map(([prio, cnt]) => (
+                        <span key={prio} style={{ fontSize: '0.72rem', background: '#f8fafc', padding: '0.2rem 0.55rem', borderRadius: '6px', border: '1px solid #e2e8f0', color: '#475569' }}>
+                          <strong>{prio}:</strong> {cnt}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Chart 6: Project Portfolio & Progress Allocation */}
+                  <div className="hr-rep-chart-card">
+                    <div className="hr-rep-card-title-row">
+                      <h4>Project Portfolio & Progress</h4>
+                      <span className="hr-rep-chart-badge blue">{overviewData.projectMetrics?.total || projects.length} Projects</span>
+                    </div>
+                    <div className="hr-rep-pulse-stats">
+                      <div className="hr-rep-pulse-item green">
+                        <div>
+                          <strong>{overviewData.projectMetrics?.active || 0}</strong>
+                          <small>Active</small>
+                        </div>
+                      </div>
+                      <div className="hr-rep-pulse-item purple">
+                        <div>
+                          <strong>{overviewData.projectMetrics?.completed || 0}</strong>
+                          <small>Completed</small>
+                        </div>
+                      </div>
+                      <div className="hr-rep-pulse-item yellow">
+                        <div>
+                          <strong>{overviewData.projectMetrics?.planning || 0}</strong>
+                          <small>Planning</small>
+                        </div>
+                      </div>
+                      <div className="hr-rep-pulse-item blue">
+                        <div>
+                          <strong>{overviewData.projectMetrics?.avgProgress || 0}%</strong>
+                          <small>Avg Progress</small>
+                        </div>
+                      </div>
+                    </div>
+                    <div style={{ marginTop: '0.85rem', display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                      <span style={{ fontSize: '0.72rem', background: '#eff6ff', padding: '0.2rem 0.55rem', borderRadius: '6px', border: '1px solid #bfdbfe', color: '#1d4ed8' }}>
+                        👥 <strong>{overviewData.projectMetrics?.totalMembersAllocated || 0}</strong> Members Allocated
+                      </span>
+                      {Object.entries(overviewData.projectMetrics?.byDepartment || {}).map(([dept, cnt]) => (
+                        <span key={dept} style={{ fontSize: '0.72rem', background: '#f8fafc', padding: '0.2rem 0.55rem', borderRadius: '6px', border: '1px solid #e2e8f0', color: '#475569' }}>
+                          <strong>{dept}:</strong> {cnt}
+                        </span>
+                      ))}
                     </div>
                   </div>
                 </div>
@@ -1481,6 +1693,212 @@ export default function HRReports() {
         )}
 
         {/* ════════════════════════════════════════════════════════════════
+            WORKSPACE: TASK MANAGEMENT & ALLOCATION REPORT
+        ════════════════════════════════════════════════════════════════ */}
+        {activeTab === 'tasks' && (
+          <div className="hr-rep-workspace">
+            <div className="hr-rep-table-card">
+              <div className="hr-rep-card-header">
+                <div>
+                  <h4>Task Allocation & Workforce Assignment Report</h4>
+                  <small>Showing {filteredTasks.length} tasks allocated across employees in MongoDB Atlas</small>
+                </div>
+                <button type="button" className="hr-rep-action-link" onClick={() => navigate('/user/task-allocation')}>
+                  Manage in Task Allocation →
+                </button>
+              </div>
+
+              <div className="hr-rep-table-wrap">
+                <table className="hr-rep-table">
+                  <thead>
+                    <tr>
+                      <th>Task Title</th>
+                      <th>Project</th>
+                      <th>Department</th>
+                      <th>Assigned Employee</th>
+                      <th>Priority</th>
+                      <th>Due Date</th>
+                      <th>Status</th>
+                      <th>Created By</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredTasks.length === 0 ? (
+                      <tr><td colSpan="8" className="hr-rep-empty">No tasks matching selected filters found.</td></tr>
+                    ) : (
+                      filteredTasks.map((t) => {
+                        const isOverdue = t.dueDate && new Date(t.dueDate) < new Date() && t.status !== 'Completed';
+                        return (
+                          <tr key={t._id}>
+                            <td>
+                              <strong>{t.title}</strong>
+                              {t.description && (
+                                <span style={{ display: 'block', fontSize: '0.75rem', color: '#64748b', maxWidth: '280px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                  {t.description}
+                                </span>
+                              )}
+                            </td>
+                            <td>
+                              <span style={{ fontWeight: 600, color: '#0f172a' }}>
+                                {t.projectId?.name || 'Unassigned'}
+                              </span>
+                            </td>
+                            <td><span className="hr-rep-pill dept">{t.department || '—'}</span></td>
+                            <td>
+                              {t.assignedTo ? (
+                                <div>
+                                  <strong style={{ fontSize: '0.85rem', color: '#1e293b' }}>
+                                    {t.assignedTo.firstName || ''} {t.assignedTo.lastName || ''}
+                                  </strong>
+                                  <span style={{ display: 'block', fontSize: '0.75rem', color: '#64748b' }}>
+                                    {t.assignedTo.email}
+                                  </span>
+                                </div>
+                              ) : (
+                                <span style={{ color: '#94a3b8', fontStyle: 'italic' }}>Unassigned</span>
+                              )}
+                            </td>
+                            <td>
+                              <span className={`hr-rep-status-badge ${t.priority === 'Urgent' || t.priority === 'High' ? 'inactive' : t.priority === 'Medium' ? 'yellow' : 'active'}`}>
+                                {t.priority || 'Medium'}
+                              </span>
+                            </td>
+                            <td>
+                              <span style={{ color: isOverdue ? '#dc2626' : '#475569', fontWeight: isOverdue ? 700 : 500 }}>
+                                {formatDate(t.dueDate)}
+                                {isOverdue && <span style={{ display: 'block', fontSize: '0.7rem', color: '#dc2626' }}>⚠️ Overdue</span>}
+                              </span>
+                            </td>
+                            <td>
+                              <span className={`hr-rep-status-badge ${t.status === 'Completed' ? 'active' : t.status === 'In Progress' ? 'blue' : 'yellow'}`}>
+                                {t.status || 'Pending'}
+                              </span>
+                            </td>
+                            <td>
+                              <span style={{ fontSize: '0.8rem', color: '#64748b' }}>
+                                {t.createdBy ? `${t.createdBy.firstName || ''} ${t.createdBy.lastName || ''}`.trim() || t.createdBy.email : 'System'}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ════════════════════════════════════════════════════════════════
+            WORKSPACE: PROJECT MANAGEMENT & ALLOCATION REPORT
+        ════════════════════════════════════════════════════════════════ */}
+        {activeTab === 'projects' && (
+          <div className="hr-rep-workspace">
+            <div className="hr-rep-table-card">
+              <div className="hr-rep-card-header">
+                <div>
+                  <h4>Project Allocation & Portfolio Management Report</h4>
+                  <small>Showing {filteredProjects.length} projects allocated to workforce teams in MongoDB Atlas</small>
+                </div>
+                <button type="button" className="hr-rep-action-link" onClick={() => navigate('/user/project-allocation')}>
+                  Manage in Project Allocation →
+                </button>
+              </div>
+
+              <div className="hr-rep-table-wrap">
+                <table className="hr-rep-table">
+                  <thead>
+                    <tr>
+                      <th>Project Name</th>
+                      <th>Client</th>
+                      <th>Category / Dept</th>
+                      <th>Project Manager / Owner</th>
+                      <th>Team Allocated</th>
+                      <th>Budget</th>
+                      <th>Progress</th>
+                      <th>Status</th>
+                      <th>Timeline</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredProjects.length === 0 ? (
+                      <tr><td colSpan="9" className="hr-rep-empty">No projects matching selected filters found.</td></tr>
+                    ) : (
+                      filteredProjects.map((p) => {
+                        const memberCount = Array.isArray(p.sharedWith) ? p.sharedWith.length : 0;
+                        const clientName = p.clientId?.companyName || p.clientId?.clientName || 'Internal Client';
+                        return (
+                          <tr key={p._id}>
+                            <td>
+                              <strong>{p.name}</strong>
+                              {p.description && (
+                                <span style={{ display: 'block', fontSize: '0.75rem', color: '#64748b', maxWidth: '240px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                  {p.description}
+                                </span>
+                              )}
+                            </td>
+                            <td>
+                              <span style={{ fontWeight: 600, color: '#0f172a' }}>{clientName}</span>
+                            </td>
+                            <td>
+                              <span className="hr-rep-pill type">{p.category || 'Tech'}</span>
+                              <span className="hr-rep-pill dept" style={{ marginLeft: '4px' }}>{p.department || 'Tech'}</span>
+                            </td>
+                            <td>
+                              {p.owner ? (
+                                <div>
+                                  <strong style={{ fontSize: '0.85rem', color: '#1e293b' }}>
+                                    {p.owner.firstName || ''} {p.owner.lastName || ''}
+                                  </strong>
+                                  <span style={{ display: 'block', fontSize: '0.75rem', color: '#64748b' }}>
+                                    {p.owner.email}
+                                  </span>
+                                </div>
+                              ) : (
+                                <span style={{ color: '#94a3b8' }}>Unassigned</span>
+                              )}
+                            </td>
+                            <td>
+                              <span style={{ fontWeight: 700, color: '#2563eb' }}>
+                                {memberCount} {memberCount === 1 ? 'Member' : 'Members'}
+                              </span>
+                            </td>
+                            <td>
+                              <strong>{formatINR(p.budget || 0)}</strong>
+                            </td>
+                            <td>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                                <div style={{ flex: 1, height: '6px', background: '#f1f5f9', borderRadius: '3px', overflow: 'hidden', minWidth: '60px' }}>
+                                  <div style={{ width: `${Math.min(100, Math.max(0, p.progress || 0))}%`, height: '100%', background: (p.progress || 0) >= 100 ? '#10b981' : '#2563eb', borderRadius: '3px' }} />
+                                </div>
+                                <span style={{ fontSize: '0.78rem', fontWeight: 700, color: '#0f172a' }}>{p.progress || 0}%</span>
+                              </div>
+                            </td>
+                            <td>
+                              <span className={`hr-rep-status-badge ${p.status === 'Completed' ? 'active' : p.status === 'Active' || p.status === 'In Progress' ? 'blue' : 'yellow'}`}>
+                                {p.status || 'Active'}
+                              </span>
+                            </td>
+                            <td>
+                              <div style={{ fontSize: '0.78rem', color: '#475569' }}>
+                                <span>{formatDate(p.startDate)}</span>
+                                <span style={{ margin: '0 4px', color: '#94a3b8' }}>&rarr;</span>
+                                <span>{formatDate(p.endDate || p.deadline)}</span>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ════════════════════════════════════════════════════════════════
             WORKSPACE 9: DEPARTMENT 360° CONSOLIDATED ANALYTICS
         ════════════════════════════════════════════════════════════════ */}
         {activeTab === 'department_analytics' && (
@@ -1524,8 +1942,8 @@ export default function HRReports() {
                   </div>
                 </div>
 
-                {/* 4 Department KPI Cards */}
-                <div className="hr-rep-kpi-grid four-col">
+                {/* 6 Department KPI Cards */}
+                <div className="hr-rep-kpi-grid">
                   <div className="hr-rep-kpi-card purple">
                     <span className="hr-rep-kpi-label">Monthly Gross Payroll</span>
                     <strong className="hr-rep-kpi-value">{formatINR(deptAnalyticsData.totalGrossSalary)}</strong>
@@ -1544,6 +1962,22 @@ export default function HRReports() {
                   <div className="hr-rep-kpi-card emerald">
                     <span className="hr-rep-kpi-label">Open Requisitions</span>
                     <strong className="hr-rep-kpi-value">{deptAnalyticsData.openPositionsCount} Positions</strong>
+                  </div>
+
+                  <div className="hr-rep-kpi-card blue">
+                    <span className="hr-rep-kpi-label">Department Tasks</span>
+                    <strong className="hr-rep-kpi-value">{deptAnalyticsData.tasksSummary?.total || 0} Tasks</strong>
+                    <span style={{ fontSize: '0.72rem', color: '#059669', fontWeight: 600 }}>
+                      {deptAnalyticsData.tasksSummary?.completed || 0} Done &bull; {deptAnalyticsData.tasksSummary?.pending || 0} Pending
+                    </span>
+                  </div>
+
+                  <div className="hr-rep-kpi-card slate">
+                    <span className="hr-rep-kpi-label">Department Projects</span>
+                    <strong className="hr-rep-kpi-value">{deptAnalyticsData.projectsSummary?.total || 0} Projects</strong>
+                    <span style={{ fontSize: '0.72rem', color: '#2563eb', fontWeight: 600 }}>
+                      {deptAnalyticsData.projectsSummary?.active || 0} Active Projects
+                    </span>
                   </div>
                 </div>
 
@@ -1702,6 +2136,24 @@ export default function HRReports() {
                     <span className="hr-rep-kpi-label">Assigned Hardware</span>
                     <strong className="hr-rep-kpi-value">{employee360Data.assetSummary?.assignedCount || 0} Assets</strong>
                   </div>
+
+                  {/* Tasks Card */}
+                  <div className="hr-rep-kpi-card emerald">
+                    <span className="hr-rep-kpi-label">Assigned Tasks</span>
+                    <strong className="hr-rep-kpi-value">{employee360Data.taskSummary?.total || 0} Tasks</strong>
+                    <span style={{ fontSize: '0.72rem', color: '#059669', fontWeight: 600 }}>
+                      {employee360Data.taskSummary?.completed || 0} Done &bull; {employee360Data.taskSummary?.pending || 0} Pending
+                    </span>
+                  </div>
+
+                  {/* Projects Card */}
+                  <div className="hr-rep-kpi-card slate">
+                    <span className="hr-rep-kpi-label">Allocated Projects</span>
+                    <strong className="hr-rep-kpi-value">{employee360Data.projectSummary?.total || 0} Projects</strong>
+                    <span style={{ fontSize: '0.72rem', color: '#2563eb', fontWeight: 600 }}>
+                      {employee360Data.projectSummary?.active || 0} Active
+                    </span>
+                  </div>
                 </div>
 
                 {/* Detailed Sections Grid */}
@@ -1770,6 +2222,86 @@ export default function HRReports() {
                                   </span>
                                 </td>
                                 <td>{formatDate(d.createdAt)}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Assigned Tasks Card */}
+                  <div className="hr-rep-table-card">
+                    <div className="hr-rep-card-header">
+                      <h4>Assigned Tasks & Allocation</h4>
+                      <small>{employee360Data.taskSummary?.total || 0} Total Tasks ({employee360Data.taskSummary?.completed || 0} Completed)</small>
+                    </div>
+                    {(!employee360Data.taskSummary?.assignedTasks || employee360Data.taskSummary.assignedTasks.length === 0) ? (
+                      <div className="hr-rep-empty">No tasks currently assigned to this employee.</div>
+                    ) : (
+                      <div className="hr-rep-table-wrap">
+                        <table className="hr-rep-table">
+                          <thead>
+                            <tr>
+                              <th>Task Title</th>
+                              <th>Priority</th>
+                              <th>Status</th>
+                              <th>Due Date</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {employee360Data.taskSummary.assignedTasks.map((t) => (
+                              <tr key={t._id}>
+                                <td><strong>{t.title}</strong></td>
+                                <td>
+                                  <span className={`hr-rep-status-badge ${t.priority === 'Urgent' || t.priority === 'High' ? 'inactive' : 'yellow'}`}>
+                                    {t.priority || 'Medium'}
+                                  </span>
+                                </td>
+                                <td>
+                                  <span className={`hr-rep-status-badge ${t.status === 'Completed' ? 'active' : 'blue'}`}>
+                                    {t.status || 'Pending'}
+                                  </span>
+                                </td>
+                                <td>{formatDate(t.dueDate)}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Allocated Projects Card */}
+                  <div className="hr-rep-table-card">
+                    <div className="hr-rep-card-header">
+                      <h4>Allocated Projects Portfolio</h4>
+                      <small>{employee360Data.projectSummary?.total || 0} Total Projects ({employee360Data.projectSummary?.active || 0} Active)</small>
+                    </div>
+                    {(!employee360Data.projectSummary?.assignedProjects || employee360Data.projectSummary.assignedProjects.length === 0) ? (
+                      <div className="hr-rep-empty">No projects allocated to this employee yet.</div>
+                    ) : (
+                      <div className="hr-rep-table-wrap">
+                        <table className="hr-rep-table">
+                          <thead>
+                            <tr>
+                              <th>Project Name</th>
+                              <th>Category</th>
+                              <th>Status</th>
+                              <th>Progress</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {employee360Data.projectSummary.assignedProjects.map((p) => (
+                              <tr key={p._id}>
+                                <td><strong>{p.name}</strong></td>
+                                <td><span className="hr-rep-pill type">{p.category || 'Tech'}</span></td>
+                                <td>
+                                  <span className={`hr-rep-status-badge ${p.status === 'Completed' ? 'active' : 'blue'}`}>
+                                    {p.status || 'Active'}
+                                  </span>
+                                </td>
+                                <td>{p.progress || 0}%</td>
                               </tr>
                             ))}
                           </tbody>

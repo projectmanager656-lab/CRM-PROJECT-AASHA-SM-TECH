@@ -50,3 +50,6 @@ server/uploads/*
 coverage/
 .nyc_output/
 tmp/
+
+# Local environment backup - never commit
+server/.env.personal-atlas.backup

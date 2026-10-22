@@ -5,9 +5,8 @@ import { authenticateToken, authorizeHrOrAdmin } from '../middleware/auth.middle
 const router = Router();
 
 router.use(authenticateToken);
-router.use(authorizeHrOrAdmin);
-
 router.get('/', UserController.getUsers);
+router.use(authorizeHrOrAdmin);
 router.get('/:id', UserController.getUserById);
 router.post('/', UserController.createUser);
 router.put('/:id', UserController.updateUser);

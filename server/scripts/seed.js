@@ -1,100 +1,87 @@
-import 'dotenv/config';
-import bcryptjs from 'bcryptjs';
+/**
+ * MongoDB Seed/Bootstrap Script
+ * Creates default Super Admin account on server startup
+ */
+
 import mongoose from 'mongoose';
-import { connectDB, disconnectDB } from '../src/config/database.js';
 import { config } from '../src/config/environment.js';
 import SuperAdmin from '../src/models/SuperAdmin.js';
-import Department from '../src/models/Department.js';
+import { logger } from '../src/utils/logger.js';
 
-const standardDepartments = [
-  'Human Resources (HR)',
-  'Sales',
-  'Marketing',
-  'Business Development',
-  'Finance & Accounts',
-  'Information Technology (IT)',
-  'Operations',
-  'Customer Support',
-  'Administration',
-  'Project Management',
-];
+const seedDatabase = async (shouldDisconnect = false) => {
+  try {
+    logger.info('Starting database seed/bootstrap...');
 
-const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
-const seedDepartments = async () => {
-  let created = 0;
-  let standardized = 0;
-
-  for (const name of standardDepartments) {
-    const matches = await Department.find({ name: { $regex: `^${escapeRegex(name)}$`, $options: 'i' } }).sort({ createdAt: 1 });
-    const department = matches.find((item) => item.name === name) || matches[0];
-
-    if (!department) {
-      await Department.create({ name, status: 'Active' });
-      created += 1;
-      continue;
+    // Check if already connected
+    const needsConnection = mongoose.connection.readyState === 0;
+    
+    if (needsConnection) {
+      logger.info('Connecting to MongoDB...');
+      await mongoose.connect(config.mongodbUri, {
+        useNewUrlParser: true,
+        useUnifiedTopology: true,
+        serverSelectionTimeoutMS: 5000,
+        socketTimeoutMS: 45000,
+      });
+      logger.info(`Connected to MongoDB: ${config.mongodbUri}`);
     }
 
-    if (department.name !== name || department.status !== 'Active') {
-      department.name = name;
-      department.status = 'Active';
-      await department.save();
-      standardized += 1;
-    }
-
-    // Case variants represent the same standard department. Keep one canonical document.
-    if (matches.length > 1) {
-      await Department.deleteMany({ _id: { $in: matches.filter((item) => String(item._id) !== String(department._id)).map((item) => item._id) } });
-      standardized += matches.length - 1;
-    }
-  }
-
-  return { created, standardized };
-};
-
-const seedSuperAdmin = async () => {
-  const email = config.superAdminEmail.trim().toLowerCase();
-  const password = config.superAdminPassword;
-
-  if (!email || !password) {
-    throw new Error('SUPER_ADMIN_EMAIL and SUPER_ADMIN_PASSWORD must be configured');
-  }
-
-  let account = await SuperAdmin.findOne({ email }).select('+password');
-  if (!account) {
-    account = new SuperAdmin({
-      email,
-      password,
-      firstName: 'Project Manager',
-      lastName: 'Super Admin',
-      role: 'super_admin',
-      isActive: true,
+    // Check if Super Admin exists
+    const existingSuperAdmin = await SuperAdmin.findOne({
+      email: config.superAdminEmail.toLowerCase(),
     });
-  } else {
-    account.role = 'super_admin';
-    account.isActive = true;
-    if (!(await bcryptjs.compare(password, account.password))) {
-      account.password = password;
+
+    if (existingSuperAdmin) {
+      logger.info(`Super Admin account already exists: ${config.superAdminEmail}`);
+      logger.info('Skipping Super Admin creation');
+    } else {
+      // Create Super Admin
+      logger.info(`Creating Super Admin account: ${config.superAdminEmail}`);
+
+      const superAdmin = new SuperAdmin({
+        email: config.superAdminEmail.toLowerCase(),
+        password: config.superAdminPassword,
+        firstName: config.superAdminFirstName,
+        lastName: config.superAdminLastName,
+        role: 'super_admin',
+        isActive: true,
+      });
+
+      await superAdmin.save();
+      logger.info('✓ Super Admin created successfully');
+      logger.info(`  Email: ${superAdmin.email}`);
+      logger.info(`  Name: ${superAdmin.firstName} ${superAdmin.lastName}`);
+      logger.info(`  Role: ${superAdmin.role}`);
+      logger.info(`  Active: ${superAdmin.isActive}`);
+    }
+
+    logger.info('Database seed/bootstrap completed successfully');
+  } catch (error) {
+    logger.error('Database seed/bootstrap failed:', error);
+    throw error;
+  } finally {
+    // Only disconnect if explicitly requested (for standalone seed runs)
+    if (shouldDisconnect && mongoose.connection.readyState === 1) {
+      try {
+        await mongoose.disconnect();
+        logger.info('Disconnected from MongoDB');
+      } catch (disconnectError) {
+        logger.error('Failed to disconnect from MongoDB:', disconnectError);
+      }
     }
   }
-
-  await account.save();
-  const removal = await SuperAdmin.deleteMany({ _id: { $ne: account._id } });
-
-  return { email: account.email, removedOtherAccounts: removal.deletedCount };
 };
 
-try {
-  await connectDB();
-  const departments = await seedDepartments();
-  console.log(`Departments ready: ${departments.created} created, ${departments.standardized} standardized.`);
-  if (!process.argv.includes('--departments-only')) {
-    const superAdmin = await seedSuperAdmin();
-    console.log(`Super Admin ready: ${superAdmin.email}; removed ${superAdmin.removedOtherAccounts} other account(s).`);
-  }
-} catch (error) {
-  console.error(`Super Admin seed failed: ${error.message}`);
-  process.exitCode = 1;
-} finally {
-  if (mongoose.connection.readyState !== 0) await disconnectDB();
+// Run seed if called directly
+if (import.meta.url === `file://${process.argv[1]}`) {
+  seedDatabase(true)
+    .then(() => {
+      process.exit(0);
+    })
+    .catch((error) => {
+      logger.error('Seed failed:', error);
+      process.exit(1);
+    });
 }
+
+export default seedDatabase;

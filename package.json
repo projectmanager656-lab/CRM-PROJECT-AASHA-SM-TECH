@@ -10,6 +10,7 @@
     "server:start": "cd server && npm start",
     "client:build": "cd client && npm run build",
     "install:all": "npm install && cd server && npm install && cd ../client && npm install && cd ..",
+    "clean:ports": "npx -y kill-port 5005 5173",
     "lint": "npm run server:lint && npm run client:lint",
     "server:lint": "cd server && npm run lint",
     "client:lint": "cd client && npm run lint"

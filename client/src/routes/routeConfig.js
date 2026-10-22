@@ -62,6 +62,8 @@ import Profile from '../pages/dashboard/UserDashboard/users/Profile/Profile';
 import Projects from '../pages/dashboard/UserDashboard/users/Projects/Projects';
 import Settings from '../pages/dashboard/UserDashboard/users/Settings/Settings';
 import Tasks from '../pages/dashboard/UserDashboard/users/Tasks/Tasks';
+import Targets from '../pages/dashboard/UserDashboard/users/Targets/Targets';
+import PricingMatrix from '../pages/dashboard/UserDashboard/users/PricingMatrix/PricingMatrix';
 import Inbox from '../pages/dashboard/Chat/Inbox';
 import ProtectedRoute from './ProtectedRoute';
 import { getDashboardRoute } from '../utils/dashboardUtils';
@@ -145,7 +147,7 @@ const routeConfig = [
   { path: '/unauthorized', component: Unauthorized, layout: BlankLayout },
   { path: '/dashboard/hr', component: withProtected(HRDashboard, ['employee', 'user', 'admin', 'super_admin']), layout: BlankLayout },
   { path: '/dashboard/finance', component: withProtected(FinanceDashboard, ['employee', 'user', 'admin', 'super_admin']), layout: BlankLayout },
-  { path: '/dashboard/business-development', component: withProtected(BusinessDevelopmentDashboard, ['employee', 'user']), layout: BlankLayout },
+  { path: '/dashboard/business-development', component: withProtected(BusinessDevelopmentDashboard, ['employee', 'user', 'admin', 'super_admin']), layout: BlankLayout },
   { path: '/dashboard/digital-marketing', component: withProtected(DigitalMarketingDashboard, ['employee', 'user']), layout: BlankLayout },
   { path: '/dashboard/video-editor', component: withProtected(VideoEditorDashboard, ['employee', 'user']), layout: BlankLayout },
   { path: '/dashboard/sales', component: () => React.createElement(Navigate, { to: '/dashboard/business-development', replace: true }), layout: BlankLayout },
@@ -167,6 +169,10 @@ const routeConfig = [
   { path: '/user/projects/new', component: withProtected(Projects, ['employee']), layout: BlankLayout },
   { path: '/user/projects/:id/edit', component: withProtected(Projects, ['employee']), layout: BlankLayout },
   { path: '/user/projects/:id', component: withProtected(Projects, ['employee']), layout: BlankLayout },
+  { path: '/user/targets', component: withProtected(Targets, ['employee', 'user', 'admin', 'super_admin']), layout: BlankLayout },
+  { path: '/user/targets/new', component: withProtected(Targets, ['employee', 'user', 'admin', 'super_admin']), layout: BlankLayout },
+  { path: '/user/targets/:id', component: withProtected(Targets, ['employee', 'user', 'admin', 'super_admin']), layout: BlankLayout },
+  { path: '/user/pricing', component: withProtected(PricingMatrix, ['employee', 'user', 'admin', 'super_admin']), layout: BlankLayout },
   { path: '/user/leads', component: withProtected(Leads, ['employee'], { module: 'crm', resource: 'leads', action: 'view' }), layout: BlankLayout },
   { path: '/user/leads/new', component: withProtected(Leads, ['employee']), layout: BlankLayout },
   { path: '/user/leads/:id/edit', component: withProtected(Leads, ['employee']), layout: BlankLayout },

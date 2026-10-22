@@ -1,32 +1,53 @@
 import { Router } from 'express';
 import TaskController from '../controllers/TaskController.js';
-import { authenticateToken, authorizeRole, authorizeHrOrAdmin, requirePermission } from '../middleware/auth.middleware.js';
+import { authenticateToken } from '../middleware/auth.middleware.js';
 
 const router = Router();
 
 // All task routes require authentication
 router.use(authenticateToken);
 
-// Create task - any authenticated user
-router.post('/', requirePermission('projects', 'tasks', 'create'), TaskController.createTask);
+// ── Metrics & Root Collections ──
+router.get('/metrics', TaskController.getMetrics);
+router.get('/', TaskController.getTasks);
+router.post('/', TaskController.createTask);
+router.post('/bulk', TaskController.bulkOperations);
 
-// Get tasks - any authenticated user
-router.get('/', requirePermission('projects', 'tasks', 'view'), TaskController.getTasks);
+// ── Single Task Core & Status ──
+router.get('/:id', TaskController.getTaskById);
+router.put('/:id', TaskController.updateTask);
+router.patch('/:id', TaskController.updateTask);
+router.patch('/:id/status', TaskController.updateStatus);
+router.patch('/:id/progress', TaskController.updateProgress);
+router.post('/:id/duplicate', TaskController.duplicateTask);
+router.patch('/:id/archive', TaskController.archiveTask);
+router.patch('/:id/restore', TaskController.restoreTask);
+router.delete('/:id', TaskController.deleteTask);
 
-// Get single task
-router.get('/:id', requirePermission('projects', 'tasks', 'view'), TaskController.getTaskById);
+// ── Subtasks ──
+router.post('/:id/subtasks', TaskController.addSubtask);
+router.put('/:id/subtasks/:subtaskId', TaskController.updateSubtask);
+router.delete('/:id/subtasks/:subtaskId', TaskController.deleteSubtask);
 
-// Update task - creator, assignee, admin, super_admin allowed (service enforces)
-router.put('/:id', requirePermission('projects', 'tasks', 'edit'), TaskController.updateTask);
-router.patch('/:id', requirePermission('projects', 'tasks', 'edit'), TaskController.updateTask);
+// ── Checklist ──
+router.post('/:id/checklist', TaskController.addChecklistItem);
+router.patch('/:id/checklist/:itemId/toggle', TaskController.toggleChecklistItem);
+router.delete('/:id/checklist/:itemId', TaskController.deleteChecklistItem);
 
-// Delete task - creator or admin/super_admin (service enforces)
-router.delete('/:id', requirePermission('projects', 'tasks', 'delete'), TaskController.deleteTask);
+// ── Member Responsibilities & Progress (Team & Dept) ──
+router.patch('/:id/member-progress', TaskController.updateMemberProgress);
 
-// Assign task - admin, super_admin, or HR
-router.patch('/:id/assign', requirePermission('projects', 'tasks', 'assign'), authorizeHrOrAdmin, TaskController.assignTask);
+// ── Time Logs ──
+router.post('/:id/time-logs', TaskController.addTimeLog);
+router.delete('/:id/time-logs/:logId', TaskController.deleteTimeLog);
 
-// Update status - allowed by creator, assignee, admin, super_admin (service enforces)
-router.patch('/:id/status', requirePermission('projects', 'tasks', 'edit'), TaskController.updateStatus);
+// ── Review Workflow ──
+router.post('/:id/review/submit', TaskController.submitForReview);
+router.post('/:id/review/decision', TaskController.reviewTask);
+
+// ── Comments & Attachments ──
+router.post('/:id/comments', TaskController.addComment);
+router.post('/:id/attachments', TaskController.addAttachment);
+router.delete('/:id/attachments/:attachmentId', TaskController.deleteAttachment);
 
 export default router;

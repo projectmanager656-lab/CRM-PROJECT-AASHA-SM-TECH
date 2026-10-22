@@ -26,6 +26,9 @@ const jobRequisitionSchema = new mongoose.Schema(
     responsibilities: { type: String, default: '', trim: true },
     requirements: { type: String, default: '', trim: true },
     qualifications: { type: String, default: '', trim: true },
+    requiredSkills: { type: [String], default: [] },
+    hiringManager: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    hiringManagerName: { type: String, default: '', trim: true },
     status: {
       type: String,
       enum: ['Draft', 'Open', 'On Hold', 'Closed'],
@@ -35,6 +38,9 @@ const jobRequisitionSchema = new mongoose.Schema(
   },
   { timestamps: true }
 );
+
+jobRequisitionSchema.index({ department: 1, status: 1 });
+jobRequisitionSchema.index({ hiringManager: 1 });
 
 export default mongoose.models.JobRequisition ||
   mongoose.model('JobRequisition', jobRequisitionSchema, 'jobrequisitions');

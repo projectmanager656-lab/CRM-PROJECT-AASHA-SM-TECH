@@ -622,8 +622,8 @@ body {
   .modal-overlay,
   .modal-backdrop,
   .modal-wrapper,
-  [class*="-modal-overlay"],
-  [class*="modal-overlay"]),
+  [class*="-modal-overlay"]:not(.fin-modal-overlay),
+  [class*="modal-overlay"]:not(.fin-modal-overlay)),
 body> :is(.hr-modal-overlay,
   .admin-modal-overlay,
   .hrtm-modal-overlay,
@@ -635,8 +635,8 @@ body> :is(.hr-modal-overlay,
   .modal-overlay,
   .modal-backdrop,
   .modal-wrapper,
-  [class*="-modal-overlay"],
-  [class*="modal-overlay"]) {
+  [class*="-modal-overlay"]:not(.fin-modal-overlay),
+  [class*="modal-overlay"]:not(.fin-modal-overlay)) {
   position: fixed !important;
   top: 0 !important;
   left: 0 !important;
@@ -674,7 +674,7 @@ body> :is(.hr-modal-overlay,
   .modal-box,
   [class*="-modal-card"],
   [class*="modal-card"],
-  [class*="-modal-box"]),
+  [class*="-modal-box"]:not(.fin-modal-box)),
 body> :is([class*="modal-overlay"]) :is(.hr-modal-card,
   .admin-modal-card,
   .hrtm-modal,
@@ -690,7 +690,7 @@ body> :is([class*="modal-overlay"]) :is(.hr-modal-card,
   .modal-box,
   [class*="-modal-card"],
   [class*="modal-card"],
-  [class*="-modal-box"]) {
+  [class*="-modal-box"]:not(.fin-modal-box)) {
   background: #ffffff !important;
   border-radius: 14px !important;
   box-shadow: 0 25px 50px -12px rgba(15, 23, 42, 0.25), 0 0 0 1px rgba(15, 23, 42, 0.08) !important;

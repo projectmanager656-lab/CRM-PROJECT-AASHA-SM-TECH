@@ -71,4 +71,14 @@ export const createDatabaseError = (message = 'Database operation failed') => {
   );
 };
 
+export const createServiceUnavailableError = (message = 'Service temporarily unavailable') => {
+  return new ApiError(
+    HTTP_STATUS_CODES.SERVICE_UNAVAILABLE,
+    message,
+    ERROR_TYPES.INTERNAL_SERVER_ERROR,
+    [message]
+  );
+};
+
 export default ApiError;
+

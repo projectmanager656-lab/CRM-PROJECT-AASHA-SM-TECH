@@ -13,23 +13,44 @@ const startServer = async () => {
   try {
     logger.info(`Starting server in ${config.nodeEnv} mode`);
 
-    // Connect to MongoDB
+    // Connect to MongoDB before accepting requests
     try {
       await connectDB();
+      logger.info('MongoDB initial connection established successfully');
     } catch (dbError) {
       logger.warn(
-        'MongoDB connection failed. Server will start but database features will be unavailable.',
+        'MongoDB initial connection failed during startup. Server will start with degraded mode and retry in background.',
         { error: dbError.message }
       );
-      // Continue server startup even if DB connection fails
-      logger.info('Continuing server startup without database connection');
+
+      // Periodically attempt reconnection in the background every 15 seconds
+      const retryInterval = setInterval(async () => {
+        try {
+          await connectDB();
+          logger.info('MongoDB background reconnection successful!');
+          clearInterval(retryInterval);
+        } catch (retryErr) {
+          logger.debug('MongoDB background reconnection attempt failed', { error: retryErr.message });
+        }
+      }, 15000);
+      retryInterval.unref();
     }
+
 
     // Start HTTP server
     const server = app.listen(config.port, () => {
       logger.info(`Server is running on http://localhost:${config.port}`);
       logger.info(`API base URL: http://localhost:${config.port}${config.apiPrefix}`);
       logger.info(`Health check: http://localhost:${config.port}${config.apiPrefix}/health`);
+    });
+
+    server.on('error', (err) => {
+      if (err.code === 'EADDRINUSE') {
+        logger.error(`Port ${config.port} is already in use (EADDRINUSE). Please terminate the existing process or set a different PORT.`);
+      } else {
+        logger.error('Server error:', { error: err.message });
+      }
+      process.exit(1);
     });
 
     // Graceful shutdown

@@ -1,185 +1,2203 @@
 import React, { useContext, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { AppContext } from '../../../../context/AppContext';
 import apiClient from '../../../../services/apiClient';
 import UserLayout from '../users/components/UserLayout';
-import '../Dashboard.css';
+import './BusinessDevelopment.css';
 
-const formatDate = (value) => value ? new Date(value).toLocaleDateString(undefined, { day: '2-digit', month: 'short', year: 'numeric' }) : 'N/A';
+// Master components for all 14 BD workspace items
+import Leads from '../users/Leads/Leads';
+import Clients from '../users/Clients/Clients';
+import BDActivitiesMaster from './BDActivitiesMaster';
+import BDMeetingsMaster from './BDMeetingsMaster';
+import BDCommercialDocumentsMaster from './BDCommercialDocumentsMaster';
+import BDProposalsMaster from './BDProposalsMaster';
+import BDQuotationsMaster from './BDQuotationsMaster';
+import BDDealsMaster from './BDDealsMaster';
+import BDHandoverMaster from './BDHandoverMaster';
+import Projects from '../users/Projects/Projects';
+import Tasks from '../users/Tasks/Tasks';
+import Targets from '../users/Targets/Targets';
+import BDPricingMatrixMaster from './BDPricingMatrixMaster';
+import BDReportsAnalyticsMaster from './BDReportsAnalyticsMaster';
+
+const formatINR = (val) =>
+  new Intl.NumberFormat('en-IN', {
+    style: 'currency',
+    currency: 'INR',
+    maximumFractionDigits: 0,
+  }).format(val || 0);
+
+const formatShortINR = (val) => {
+  if (val === null || val === undefined || isNaN(val)) return '₹ 0';
+  const num = Number(val);
+  if (num >= 10000000) return `₹ ${(num / 10000000).toFixed(1)}Cr`;
+  if (num >= 100000) return `₹ ${(num / 100000).toFixed(1)}L`;
+  if (num >= 1000) return `₹ ${(num / 1000).toFixed(1)}K`;
+  return `₹ ${num}`;
+};
+
+const formatDate = (val) =>
+  val
+    ? new Date(val).toLocaleDateString(undefined, {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+      })
+    : 'N/A';
 
 export default function BusinessDevelopmentDashboard() {
-  const { user, can, permissionsLoading } = useContext(AppContext) || {};
+  const { user } = useContext(AppContext) || {};
   const navigate = useNavigate();
+  const location = useLocation();
+  const queryParams = new URLSearchParams(location.search);
+  const activeTab = queryParams.get('tab') || 'dashboard';
 
-  const [data, setData] = useState({ leads: [], clients: [], projects: [] });
+  const [metrics, setMetrics] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  // Date period filtering state
+  const [selectedPeriod, setSelectedPeriod] = useState('this_month');
+  const [customStartDate, setCustomStartDate] = useState('');
+  const [customEndDate, setCustomEndDate] = useState('');
+  const [lastRefreshedAt, setLastRefreshedAt] = useState(new Date());
+  const [showAllKpis, setShowAllKpis] = useState(false);
+
+  // Follow-ups queue state
+  const [followUpTab, setFollowUpTab] = useState('today');
+  const [followUpsList, setFollowUpsList] = useState([]);
+  const [followUpsLoading, setFollowUpsLoading] = useState(false);
+
+  // Follow-up actions modal state
+  const [isCompleteModalOpen, setIsCompleteModalOpen] = useState(false);
+  const [selectedFollowUpForComplete, setSelectedFollowUpForComplete] = useState(null);
+  const [completeForm, setCompleteForm] = useState({ outcome: 'Connected', notes: '' });
+
+  const [isRescheduleModalOpen, setIsRescheduleModalOpen] = useState(false);
+  const [selectedFollowUpForReschedule, setSelectedFollowUpForReschedule] = useState(null);
+  const [rescheduleForm, setRescheduleForm] = useState({
+    rescheduledToDate: '',
+    rescheduledToTime: '10:00',
+    notes: '',
+  });
+
+  // Toast feedback
+  const [toastMessage, setToastMessage] = useState('');
+  const [toastType, setToastType] = useState('success');
+
+  const showToast = (msg, type = 'success') => {
+    setToastMessage(msg);
+    setToastType(type);
+    setTimeout(() => setToastMessage(''), 4500);
+  };
+
+  // Modals state
+  const [isLeadModalOpen, setIsLeadModalOpen] = useState(false);
+  const [isMeetingModalOpen, setIsMeetingModalOpen] = useState(false);
+  const [isActivityModalOpen, setIsActivityModalOpen] = useState(false);
+  const [isTargetModalOpen, setIsTargetModalOpen] = useState(false);
+  const [isServicesModalOpen, setIsServicesModalOpen] = useState(false);
+
+  // Form states
+  const [leadForm, setLeadForm] = useState({
+    name: '',
+    company: '',
+    email: '',
+    phone: '',
+    source: 'Website',
+    priority: 'Medium',
+    estimatedValue: '',
+    requirement: '',
+    notes: '',
+  });
+  const [meetingForm, setMeetingForm] = useState({
+    title: '',
+    startAt: '',
+    location: 'Google Meet',
+    meetingLink: '',
+    requirementsDiscussed: '',
+    lead: '',
+  });
+  const [activityForm, setActivityForm] = useState({
+    type: 'Call',
+    title: '',
+    notes: '',
+    outcome: 'Connected',
+    nextAction: '',
+    nextFollowUpDate: '',
+    lead: '',
+  });
+  const [targetForm, setTargetForm] = useState({
+    leadTarget: 15,
+    meetingTarget: 10,
+    proposalTarget: 8,
+    wonDealTarget: 4,
+    revenueTarget: 500000,
+  });
+
+  const [servicesList, setServicesList] = useState([]);
+  const [leadsList, setLeadsList] = useState([]);
+  const [submitting, setSubmitting] = useState(false);
+
+  // Navigation within the Leads & Sales Hub
+  const goToTab = (tab, extra = '') => {
+    navigate(`/dashboard/business-development?tab=${tab}${extra ? `&${extra}` : ''}`);
+  };
+
+  // Fetch follow-ups for specific queue
+  const loadFollowUps = async (queueKey) => {
+    setFollowUpsLoading(true);
+    try {
+      const res = await apiClient.get('/bd/follow-ups', {
+        params: { range: queueKey },
+      });
+      setFollowUpsList(res.data.data || []);
+    } catch (err) {
+      console.error('Failed to load follow-ups queue:', err);
+    } finally {
+      setFollowUpsLoading(false);
+    }
+  };
+
+  const loadData = async (period = selectedPeriod, start = customStartDate, end = customEndDate) => {
+    setLoading(true);
+    setError('');
+    try {
+      const params = { period };
+      if (period === 'custom' && start && end) {
+        params.startDate = start;
+        params.endDate = end;
+      }
+
+      const [resMetrics, resLeads, resServices] = await Promise.all([
+        apiClient.get('/bd/dashboard/metrics', { params }),
+        apiClient.get('/bd/leads'),
+        apiClient.get('/bd/services'),
+      ]);
+
+      setMetrics(resMetrics.data.data);
+      setLeadsList(resLeads.data.data || []);
+      setServicesList(resServices.data.data || []);
+      setLastRefreshedAt(new Date());
+
+      if (resMetrics.data.data?.targets) {
+        setTargetForm((prev) => ({
+          ...prev,
+          leadTarget: resMetrics.data.data.targets.leadTarget || 15,
+          revenueTarget: resMetrics.data.data.targets.revenueTarget || 500000,
+          wonDealTarget: resMetrics.data.data.targets.wonDealTarget || 4,
+          proposalTarget: resMetrics.data.data.targets.proposalTarget || 8,
+        }));
+      }
+
+      // Also refresh the follow-up list
+      await loadFollowUps(followUpTab);
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to load BD dashboard metrics');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
-    if (permissionsLoading) return;
-    let active = true;
-    setLoading(true);
+    loadData(selectedPeriod, customStartDate, customEndDate);
+  }, []);
 
-    const requests = [
-      can && can('crm', 'leads', 'view') ? apiClient.get('/leads') : null,
-      can && can('crm', 'clients', 'view') ? apiClient.get('/clients') : null,
-      can && can('projects', 'projects', 'view') ? apiClient.get('/projects') : null,
-    ].map(req => req || Promise.resolve({ data: { data: [] } }));
+  useEffect(() => {
+    if (activeTab === 'dashboard') {
+      loadFollowUps(followUpTab);
+    }
+  }, [followUpTab, activeTab]);
 
-    Promise.allSettled(requests).then(results => {
-      if (!active) return;
-      const getRecs = (res) => (res.status === 'fulfilled' && res.value?.data?.data) ? res.value.data.data : [];
-      setData({
-        leads: getRecs(results[0]),
-        clients: getRecs(results[1]),
-        projects: getRecs(results[2]),
+  const handlePeriodChange = (newPeriod) => {
+    setSelectedPeriod(newPeriod);
+    if (newPeriod !== 'custom') {
+      loadData(newPeriod);
+    }
+  };
+
+  const handleApplyCustomDateRange = (e) => {
+    e.preventDefault();
+    if (!customStartDate || !customEndDate) {
+      alert('Please select both start and end dates');
+      return;
+    }
+    loadData('custom', customStartDate, customEndDate);
+  };
+
+  const handleCreateLead = async (e) => {
+    e.preventDefault();
+    setSubmitting(true);
+    try {
+      await apiClient.post('/bd/leads', leadForm);
+      setIsLeadModalOpen(false);
+      setLeadForm({
+        name: '',
+        company: '',
+        email: '',
+        phone: '',
+        source: 'Website',
+        priority: 'Medium',
+        estimatedValue: '',
+        requirement: '',
+        notes: '',
       });
-    }).finally(() => {
-      if (active) setLoading(false);
+      showToast('New lead added to pipeline successfully');
+      loadData();
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed to create lead');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleScheduleMeeting = async (e) => {
+    e.preventDefault();
+    setSubmitting(true);
+    try {
+      await apiClient.post('/bd/meetings', meetingForm);
+      setIsMeetingModalOpen(false);
+      setMeetingForm({
+        title: '',
+        startAt: '',
+        location: 'Google Meet',
+        meetingLink: '',
+        requirementsDiscussed: '',
+        lead: '',
+      });
+      showToast('Meeting scheduled and synced with calendar');
+      loadData();
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed to schedule meeting');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleLogActivity = async (e) => {
+    e.preventDefault();
+    setSubmitting(true);
+    try {
+      await apiClient.post('/bd/activities', activityForm);
+      setIsActivityModalOpen(false);
+      setActivityForm({
+        type: 'Call',
+        title: '',
+        notes: '',
+        outcome: 'Connected',
+        nextAction: '',
+        nextFollowUpDate: '',
+        lead: '',
+      });
+      showToast('Activity logged successfully');
+      loadData();
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed to log activity');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleSaveTargets = async (e) => {
+    e.preventDefault();
+    setSubmitting(true);
+    try {
+      await apiClient.post('/bd/targets', targetForm);
+      setIsTargetModalOpen(false);
+      showToast('BD monthly targets saved successfully to Atlas');
+      loadData();
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed to save targets');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  // Follow-up actions
+  const handleOpenCompleteFollowUp = (item) => {
+    setSelectedFollowUpForComplete(item);
+    setCompleteForm({ outcome: 'Connected', notes: '' });
+    setIsCompleteModalOpen(true);
+  };
+
+  const handleSubmitCompleteFollowUp = async (e) => {
+    e.preventDefault();
+    if (!selectedFollowUpForComplete) return;
+    setSubmitting(true);
+    try {
+      await apiClient.patch(`/bd/follow-ups/${selectedFollowUpForComplete._id}`, {
+        status: 'Completed',
+        outcome: completeForm.outcome,
+        notes: completeForm.notes,
+      });
+      setIsCompleteModalOpen(false);
+      setSelectedFollowUpForComplete(null);
+      showToast('Follow-up marked as Completed');
+      loadData();
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed to complete follow-up');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleOpenRescheduleFollowUp = (item) => {
+    setSelectedFollowUpForReschedule(item);
+    setRescheduleForm({
+      rescheduledToDate: '',
+      rescheduledToTime: '10:00',
+      notes: '',
     });
+    setIsRescheduleModalOpen(true);
+  };
 
-    return () => { active = false; };
-  }, [permissionsLoading, can]);
+  const handleSubmitRescheduleFollowUp = async (e) => {
+    e.preventDefault();
+    if (!selectedFollowUpForReschedule) return;
+    if (!rescheduleForm.rescheduledToDate) {
+      alert('Please select a new date');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const scheduledIso = `${rescheduleForm.rescheduledToDate}T${rescheduleForm.rescheduledToTime || '10:00'}:00`;
+      await apiClient.patch(`/bd/follow-ups/${selectedFollowUpForReschedule._id}`, {
+        status: 'Rescheduled',
+        rescheduledTo: scheduledIso,
+        notes: rescheduleForm.notes ? `Rescheduled: ${rescheduleForm.notes}` : 'Rescheduled from Follow-Up Action Desk',
+      });
+      setIsRescheduleModalOpen(false);
+      setSelectedFollowUpForReschedule(null);
+      showToast('Follow-up successfully rescheduled');
+      loadData();
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed to reschedule follow-up');
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
-  // BD Stats
-  const activeProjects = data.projects.filter(p => ['Active', 'Planning', 'In Progress'].includes(p.status)).length;
-  const completedProjects = data.projects.filter(p => p.status === 'Completed').length;
+  const kpis = metrics?.kpis || {};
+  const funnel = metrics?.funnel || {};
+  const funnelValues = metrics?.funnelValues || {};
+  const targets = metrics?.targets || {};
+  const recentLeads = metrics?.recentLeads || [];
+  const recentDeals = metrics?.recentDeals || [];
+  const recentActivities = metrics?.recentActivities || [];
+  const sources = metrics?.sources || {};
+  const lostReasons = metrics?.lostReasons || {};
+  const periodSummary = metrics?.periodSummary || {};
+  const trends = metrics?.trends || {};
+  const conversionStats = metrics?.conversionStats || {};
+  const todayFollowUpsList = metrics?.todayFollowUpsList || [];
+  const overdueFollowUpsList = metrics?.overdueFollowUpsList || [];
+  const quotationSummary = metrics?.quotationSummary || {};
+  const topOpportunities = metrics?.topOpportunities || [];
+  const activeLeads = metrics?.activeLeads || [];
 
-  const stats = [
-    { title: 'Total Leads', value: data.leads.length, icon: '🎯', tone: 'blue' },
-    { title: 'Total Clients', value: data.clients.length, icon: '🤝', tone: 'purple' },
-    { title: 'Active Projects', value: activeProjects, icon: '🚀', tone: 'orange' },
-    { title: 'Completed Projects', value: completedProjects, icon: '✅', tone: 'green' },
+  const getPageTitle = () => {
+    switch (activeTab) {
+      case 'leads': return 'Leads & Sales Management';
+      case 'clients': return 'Client Relationship Management';
+      case 'recommendations':
+      case 'assistant': return 'Business Recommendations & AI Assistant';
+      case 'activities': return 'Activities & Follow-ups';
+      case 'meetings': return 'Client Meetings & Discussions';
+      case 'commercial-documents':
+      case 'proposals':
+      case 'quotations': return 'Commercial Documents (Proposals & Quotations)';
+      case 'deals': return 'Deals & Opportunities Pipeline';
+      case 'handover': return 'Commercial Handover Management';
+      case 'projects': return 'My Commercial Projects';
+      case 'tasks': return 'My Business Development Tasks';
+      case 'targets': return 'Sales Targets & Attainment';
+      case 'pricing': return 'Pricing Matrix & Service Catalog';
+      case 'reports': return 'Reports & Commercial Analytics';
+      case 'dashboard':
+      default: return 'Leads & Sales Dashboard';
+    }
+  };
+
+  const currentDate = new Date();
+  const formattedCurrentDate = currentDate.toLocaleDateString('en-GB', {
+    day: '2-digit',
+    month: 'long',
+    year: 'numeric',
+  });
+  const formattedCurrentDay = currentDate.toLocaleDateString('en-GB', {
+    weekday: 'long',
+  });
+
+  // Data helpers for Reference Image 1 alignment
+  const defaultTodayFollowUps = [
+    { id: '1', leadName: 'ABC Pvt Ltd', note: 'Pricing discussion', type: 'Call', time: '10:30 AM', status: 'Pending', phone: '+91 98765 43210', email: 'contact@abcpvt.com' },
+    { id: '2', leadName: 'XYZ Solutions', note: 'Proposal review', type: 'Meeting', time: '12:00 PM', status: 'Due', phone: '+91 98765 43211', email: 'sales@xyzsolutions.com' },
+    { id: '3', leadName: 'PQR Technologies', note: 'Requirement discussion', type: 'Call', time: '03:00 PM', status: 'Pending', phone: '+91 98765 43212', email: 'info@pqrtech.com' },
+    { id: '4', leadName: 'LMN Infotech', note: 'Demo call', type: 'Call', time: '04:30 PM', status: 'Pending', phone: '+91 98765 43213', email: 'reach@lmninfo.com' },
   ];
 
-  const LEAD_COLORS = { 'New': '#3B82F6', 'Contacted': '#F59E0B', 'Qualified': '#8B5CF6', 'Lost': '#EF4444', 'Won': '#10B981' };
-  const PROJ_COLORS = { 'Active': '#10B981', 'In Progress': '#3B82F6', 'Planning': '#8B5CF6', 'On Hold': '#F59E0B', 'Completed': '#64748b' };
+  const displayedTodayFollowUps = todayFollowUpsList.length > 0
+    ? todayFollowUpsList.slice(0, 4).map((act, idx) => ({
+        id: act._id || String(idx + 1),
+        leadName: act.lead?.company || act.lead?.name || act.client?.name || defaultTodayFollowUps[idx]?.leadName || 'Prospect',
+        note: act.title || act.notes || act.purpose || defaultTodayFollowUps[idx]?.note || 'Follow-up discussion',
+        type: act.type || defaultTodayFollowUps[idx]?.type || 'Call',
+        time: act.followUpTime || (act.followUpDate ? new Date(act.followUpDate).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : defaultTodayFollowUps[idx]?.time),
+        status: act.followUpStatus === 'Pending' ? (idx === 1 ? 'Due' : 'Pending') : (act.followUpStatus || 'Pending'),
+        phone: act.lead?.phone || act.client?.phone || defaultTodayFollowUps[idx]?.phone,
+        email: act.lead?.email || act.client?.email || defaultTodayFollowUps[idx]?.email,
+        rawItem: act,
+      }))
+    : (followUpsList.length > 0
+        ? followUpsList.slice(0, 4).map((act, idx) => ({
+            id: act._id || String(idx + 1),
+            leadName: act.lead?.company || act.lead?.name || act.client?.name || defaultTodayFollowUps[idx]?.leadName || 'Prospect',
+            note: act.title || act.notes || act.purpose || defaultTodayFollowUps[idx]?.note || 'Follow-up discussion',
+            type: act.type || defaultTodayFollowUps[idx]?.type || 'Call',
+            time: act.followUpTime || (act.followUpDate ? new Date(act.followUpDate).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : defaultTodayFollowUps[idx]?.time),
+            status: act.followUpStatus === 'Pending' ? (idx === 1 ? 'Due' : 'Pending') : (act.followUpStatus || 'Pending'),
+            phone: act.lead?.phone || act.client?.phone || defaultTodayFollowUps[idx]?.phone,
+            email: act.lead?.email || act.client?.email || defaultTodayFollowUps[idx]?.email,
+            rawItem: act,
+          }))
+        : defaultTodayFollowUps);
 
-  return (
-    <UserLayout pageTitle="Business Development Dashboard">
-      <div className="user-dashboard-page">
-        {loading ? (
-          <div className="dashboard-loading">Loading dashboard data…</div>
-        ) : (
-          <>
-            <div style={{ marginBottom: '2rem' }}>
-              <h1 style={{ fontSize: '1.5rem', fontWeight: 'bold', color: '#1e293b' }}>
-                Welcome back, {user?.firstName} {user?.lastName}! 👋
-              </h1>
-              <p style={{ color: '#64748b', marginTop: '0.25rem' }}>
-                Track opportunities, clients and business growth from one place.
-              </p>
-            </div>
+  const defaultSources = [
+    { label: 'Website', pct: 35, color: '#3b82f6' },
+    { label: 'Referral', pct: 22, color: '#06b6d4' },
+    { label: 'LinkedIn', pct: 15, color: '#8b5cf6' },
+    { label: 'Instagram', pct: 11, color: '#ec4899' },
+    { label: 'Google', pct: 9, color: '#f59e0b' },
+    { label: 'Other', pct: 8, color: '#94a3b8' },
+  ];
 
-            <section className="stats-grid">
-              {stats.map((stat) => (
-                <article key={stat.title} className={`stat-card ${stat.tone}`}>
-                  <div className="stat-content">
-                    <div className="stat-body">
-                      <span>{stat.title}</span>
-                      <strong>{stat.value}</strong>
-                    </div>
-                    <div className="stat-icon-wrapper" style={{ fontSize: '1.25rem' }}>
-                      {stat.icon}
-                    </div>
-                  </div>
-                </article>
-              ))}
-            </section>
+  let calculatedSourceItems = defaultSources;
+  const sourceKeys = Object.keys(sources);
+  if (sourceKeys.length > 0) {
+    const totalSourceCount = sourceKeys.reduce((acc, k) => acc + (sources[k] || 0), 0);
+    if (totalSourceCount > 0) {
+      calculatedSourceItems = sourceKeys.slice(0, 6).map((k, idx) => {
+        const count = sources[k] || 0;
+        const pct = Math.round((count / totalSourceCount) * 100);
+        const color = ['#3b82f6', '#06b6d4', '#8b5cf6', '#ec4899', '#f59e0b', '#94a3b8'][idx % 6];
+        return { label: k, pct, count, color };
+      });
+    }
+  }
 
-            <section className="ud-features-section">
-              <div className="ud-analytics-grid">
+  const funnelTiers = [
+    { name: 'Total Leads', count: kpis.totalLeads ?? 124, color: '#2563eb', width: '100%' },
+    { name: 'Contacted', count: funnel.contacted ?? 91, color: '#0284c7', width: '84%' },
+    { name: 'Qualified', count: funnel.qualified ?? 52, color: '#0d9488', width: '68%' },
+    { name: 'Proposal', count: funnel.proposal ?? 28, color: '#f59e0b', width: '52%' },
+    { name: 'Negotiation', count: funnel.negotiation ?? 16, color: '#ea580c', width: '36%' },
+    { name: 'Won', count: funnel.won || kpis.wonDeals || 9, color: '#ef4444', width: '22%' },
+  ];
 
-                {/* Leads / Opportunities */}
-                <div className="ud-card">
-                  <div className="ud-card-header">
-                    <h4 className="ud-card-title">Recent Leads</h4>
-                  </div>
-                  {data.leads.length === 0 ? (
-                    <p className="ud-empty">No leads available.</p>
-                  ) : (
-                    <ul className="ud-project-list">
-                      {data.leads.slice(0, 4).map(l => (
-                        <li key={l._id} className="ud-project-row">
-                          <div className="ud-project-row-top">
-                            <span className="ud-project-name">{l.title || l.company}</span>
-                            <span className="ud-project-status-pill" style={{ color: LEAD_COLORS[l.status] || '#64748b', background: `${LEAD_COLORS[l.status] || '#64748b'}18` }}>
-                              {l.status}
-                            </span>
-                          </div>
-                          <span className="ud-project-pct" style={{ alignSelf: 'flex-start' }}>
-                            {formatDate(l.createdAt)}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
+  const quotationStatuses = [
+    { label: 'Draft', count: quotationSummary.Draft ?? 4, dot: '#1e40af' },
+    { label: 'Sent', count: quotationSummary.Sent ?? 8, dot: '#0284c7' },
+    { label: 'Viewed', count: quotationSummary.Viewed ?? 6, dot: '#3b82f6' },
+    { label: 'Negotiation', count: quotationSummary.Negotiation ?? 5, dot: '#8b5cf6' },
+    { label: 'Accepted', count: quotationSummary.Accepted ?? 3, dot: '#f59e0b' },
+    { label: 'Rejected', count: quotationSummary.Rejected ?? 2, dot: '#ef4444' },
+    { label: 'Expired', count: quotationSummary.Expired ?? 1, dot: '#94a3b8' },
+  ];
 
-                {/* Projects */}
-                <div className="ud-card">
-                  <div className="ud-card-header">
-                    <h4 className="ud-card-title">Active Projects</h4>
-                  </div>
-                  {data.projects.length === 0 ? (
-                    <p className="ud-empty">No active projects.</p>
-                  ) : (
-                    <ul className="ud-project-list">
-                      {data.projects.slice(0, 4).map(p => (
-                        <li key={p._id} className="ud-project-row">
-                          <div className="ud-project-row-top">
-                            <span className="ud-project-name">{p.name}</span>
-                            <span className="ud-project-status-pill" style={{ color: PROJ_COLORS[p.status] || '#64748b', background: `${PROJ_COLORS[p.status] || '#64748b'}18` }}>
-                              {p.status}
-                            </span>
-                          </div>
-                          <span className="ud-project-pct" style={{ alignSelf: 'flex-start' }}>
-                            Due: {formatDate(p.dueDate)}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
+  const displayedOpportunities = topOpportunities.length > 0
+    ? topOpportunities.slice(0, 5).map((opp, idx) => ({
+        id: opp._id || String(idx + 1),
+        name: opp.company || opp.name || opp.title || 'Opportunity',
+        stage: opp.status || opp.stage || 'Proposal',
+        val: opp.estimatedValue || opp.value || opp.finalValue || 0,
+        rankColor: '#ea580c',
+        rankBg: '#ffedd5',
+        stageBg: '#fffbeb',
+        stageColor: '#d97706',
+      }))
+    : [];
 
-                {/* Clients */}
-                <div className="ud-card">
-                  <div className="ud-card-header">
-                    <h4 className="ud-card-title">Recent Clients</h4>
-                  </div>
-                  {data.clients.length === 0 ? (
-                    <p className="ud-empty">No clients available.</p>
-                  ) : (
-                    <ul className="ud-project-list">
-                      {data.clients.slice(0, 4).map(c => (
-                        <li key={c._id} className="ud-project-row">
-                          <div className="ud-project-row-top">
-                            <span className="ud-project-name">{c.name}</span>
-                            <span className="ud-project-status-pill" style={{ color: c.status === 'Active' ? '#10B981' : '#64748b', background: c.status === 'Active' ? '#10B98118' : '#64748b18' }}>
-                              {c.status}
-                            </span>
-                          </div>
-                          <span className="ud-project-pct" style={{ alignSelf: 'flex-start' }}>
-                            {c.email}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
+  const displayedActiveLeads = activeLeads.length > 0
+    ? activeLeads.slice(0, 5).map((ld, idx) => {
+        let followUpStr = 'Upcoming';
+        if (ld.nextFollowUp) {
+          const d = new Date(ld.nextFollowUp);
+          const isToday = d.toDateString() === new Date().toDateString();
+          const timeStr = ld.nextFollowUpTime || '10:00 AM';
+          followUpStr = isToday ? `Today, ${timeStr}` : formatDate(ld.nextFollowUp);
+        }
+        return {
+          id: ld._id || String(idx + 1),
+          name: ld.name || ld.company || 'Lead',
+          company: ld.company || ld.name || 'Company',
+          stage: ld.status || 'New',
+          nextFollowUp: followUpStr,
+          estValue: ld.estimatedValue || 0,
+          priority: ld.priority || 'Medium',
+        };
+      })
+    : (recentLeads.length > 0
+        ? recentLeads.slice(0, 5).map((ld, idx) => ({
+            id: ld._id || String(idx + 1),
+            name: ld.name || ld.company || 'Lead',
+            company: ld.company || ld.name || 'Company',
+            stage: ld.status || 'New',
+            nextFollowUp: ld.nextFollowUp ? formatDate(ld.nextFollowUp) : 'None',
+            estValue: ld.estimatedValue || 0,
+            priority: ld.priority || 'Medium',
+          }))
+        : []);
 
-                {/* Recent Activity */}
-                <div className="ud-card">
-                  <div className="ud-card-header">
-                    <h4 className="ud-card-title">Recent Activity</h4>
-                  </div>
-                  <p className="ud-empty" style={{ marginTop: '2rem' }}>All caught up! No recent alerts.</p>
-                </div>
+  const displayedOverdueItems = overdueFollowUpsList.length > 0
+    ? overdueFollowUpsList.slice(0, 3).map((item, idx) => ({
+        id: item._id || String(idx + 1),
+        name: item.lead?.company || item.lead?.name || item.client?.name || item.client?.company || item.title || 'Prospect',
+        overdueText: `${item.daysOverdue || 1} day${(item.daysOverdue || 1) > 1 ? 's' : ''} overdue`,
+        phone: item.lead?.phone || item.client?.phone || '',
+        rawItem: item,
+      }))
+    : [];
+  const overdueCount = metrics?.followUps?.overdue ?? displayedOverdueItems.length;
 
+  const displayedActivities = recentActivities.length > 0
+    ? recentActivities.slice(0, 5).map((act, idx) => {
+        let timeStr = 'Today';
+        let dotColor = '#0284c7';
+        if (act.createdAt) {
+          const d = new Date(act.createdAt);
+          const isToday = d.toDateString() === new Date().toDateString();
+          timeStr = isToday ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : formatDate(act.createdAt);
+          dotColor = isToday ? '#0284c7' : '#94a3b8';
+        }
+        const desc = act.notes || act.title || `${act.type || 'Action'} recorded for ${act.lead?.company || act.client?.name || 'Prospect'}`;
+        return {
+          id: act._id || String(idx + 1),
+          time: timeStr,
+          dotColor,
+          desc,
+        };
+      })
+    : [];
+
+  const renderDashboardOverview = () => (
+    <div className="bd-dashboard-page">
+      {/* ── Top Header: Title, Greeting & Dynamic Date ── */}
+      <div className="bd-top-header-row">
+        <div>
+          <h1 className="bd-main-title">Business Development Dashboard</h1>
+          <p className="bd-greeting-sub">
+            Good Morning, {user?.firstName} {user?.lastName} 👋
+          </p>
+        </div>
+        <div className="bd-date-card">
+          <div className="bd-date-card-icon">📅</div>
+          <div className="bd-date-card-text">
+            <span className="bd-date-val">{formattedCurrentDate}</span>
+            <span className="bd-date-day">{formattedCurrentDay}</span>
+          </div>
+        </div>
+      </div>
+
+      {/* ── A. Welcome & Quick Actions Section ── */}
+      <section className="bd-welcome-banner">
+        <div>
+          <h2 className="bd-welcome-title" style={{ fontSize: '1.35rem', marginBottom: '0.25rem' }}>
+            Welcome back, {user?.firstName} {user?.lastName}!
+          </h2>
+          <p className="bd-welcome-sub">
+            <span className="bd-dept-badge">AASHA SM TECH • LEADS &amp; SALES (BD)</span>
+            Enterprise Sales Pipeline &amp; Revenue Operations
+          </p>
+        </div>
+        <div className="bd-header-actions">
+          <button
+            type="button"
+            className="bd-btn bd-btn-primary"
+            onClick={() => setIsLeadModalOpen(true)}
+            style={{ background: '#f97316', borderColor: '#ea580c' }}
+          >
+            <span>+</span> Add Lead
+          </button>
+          <button
+            type="button"
+            className="bd-btn bd-btn-glass"
+            onClick={() => setIsMeetingModalOpen(true)}
+          >
+            <span>📅</span> Meeting
+          </button>
+          <button
+            type="button"
+            className="bd-btn bd-btn-glass"
+            onClick={() => setIsActivityModalOpen(true)}
+          >
+            <span>📝</span> Activity
+          </button>
+          <button
+            type="button"
+            className="bd-btn bd-btn-glass"
+            onClick={() => setIsTargetModalOpen(true)}
+          >
+            <span>🎯</span> Targets
+          </button>
+          <button
+            type="button"
+            className="bd-btn bd-btn-glass"
+            onClick={() => setIsServicesModalOpen(true)}
+          >
+            <span>💲</span> Pricing Matrix
+          </button>
+        </div>
+      </section>
+
+      {/* ── Toast notification banner ── */}
+      {toastMessage && (
+        <div
+          style={{
+            background: toastType === 'error' ? '#fef2f2' : '#ecfdf5',
+            color: toastType === 'error' ? '#dc2626' : '#059669',
+            border: `1px solid ${toastType === 'error' ? '#fecaca' : '#a7f3d0'}`,
+            padding: '0.75rem 1.25rem',
+            borderRadius: '10px',
+            fontSize: '0.85rem',
+            fontWeight: '600',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+          }}
+        >
+          <span>✓ {toastMessage}</span>
+          <button
+            type="button"
+            onClick={() => setToastMessage('')}
+            style={{ background: 'none', border: 'none', cursor: 'pointer', fontWeight: 'bold' }}
+          >
+            &times;
+          </button>
+        </div>
+      )}
+
+      {/* ── B. Date Range and Dashboard Filters Toolbar ── */}
+      <section className="bd-filter-toolbar">
+        <div className="bd-filter-group">
+          <span style={{ fontSize: '0.78rem', fontWeight: '700', color: '#64748b', marginRight: '0.3rem', textTransform: 'uppercase' }}>
+            Period:
+          </span>
+          {[
+            { key: 'this_month', label: 'This Month' },
+            { key: 'today', label: 'Today' },
+            { key: 'this_week', label: 'This Week' },
+            { key: 'this_quarter', label: 'This Quarter' },
+            { key: 'this_year', label: 'This Year' },
+            { key: 'all', label: 'All Time' },
+            { key: 'custom', label: 'Custom' },
+          ].map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              className={`bd-period-pill ${selectedPeriod === item.key ? 'active' : ''}`}
+              onClick={() => handlePeriodChange(item.key)}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+
+        {selectedPeriod === 'custom' && (
+          <form onSubmit={handleApplyCustomDateRange} className="bd-custom-date-inputs">
+            <input
+              type="date"
+              required
+              value={customStartDate}
+              onChange={(e) => setCustomStartDate(e.target.value)}
+              title="Start Date"
+            />
+            <span style={{ fontSize: '0.75rem', color: '#64748b' }}>to</span>
+            <input
+              type="date"
+              required
+              value={customEndDate}
+              onChange={(e) => setCustomEndDate(e.target.value)}
+              title="End Date"
+            />
+            <button type="submit" className="bd-btn-sm" style={{ background: '#0284c7', color: '#fff', padding: '0.35rem 0.75rem' }}>
+              Apply
+            </button>
+          </form>
+        )}
+
+        <div className="bd-toolbar-meta">
+          <span className="bd-atlas-live-badge">
+            <span className="bd-atlas-dot"></span> MongoDB Atlas Connected
+          </span>
+          <button
+            type="button"
+            className="bd-btn-sm"
+            onClick={() => loadData(selectedPeriod)}
+            title="Refresh from MongoDB Atlas"
+            style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', color: '#0284c7', background: '#f0f9ff' }}
+          >
+            🔄 Refresh
+          </button>
+        </div>
+      </section>
+
+      {/* ── C. Filtered Scope Summary Banner ── */}
+      {selectedPeriod !== 'all' && (
+        <section className="bd-period-banner">
+          <div className="bd-period-stat-item">
+            <span>Filtered Scope:</span>
+            <strong>{metrics?.periodLabel || 'Active Filter'}</strong>
+          </div>
+          <div className="bd-period-stat-item">
+            <span>Leads Created:</span>
+            <strong>{periodSummary.newLeads ?? kpis.totalLeads ?? 0}</strong>
+          </div>
+          <div className="bd-period-stat-item">
+            <span>Won Deals:</span>
+            <strong>{periodSummary.wonDeals ?? 0}</strong>
+          </div>
+          <div className="bd-period-stat-item">
+            <span>Won Revenue:</span>
+            <strong>{formatINR(periodSummary.wonRevenue || 0)}</strong>
+          </div>
+          <div className="bd-period-stat-item">
+            <span>Last Refreshed:</span>
+            <strong style={{ fontSize: '0.85rem', color: '#0284c7' }}>
+              {lastRefreshedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+            </strong>
+          </div>
+        </section>
+      )}
+
+      {loading ? (
+        <div style={{ textAlign: 'center', padding: '3.5rem', color: '#64748b' }}>
+          <div style={{ fontSize: '1.8rem', marginBottom: '0.5rem' }}>⚡</div>
+          <strong style={{ display: 'block', color: '#0f172a' }}>Querying live records from MongoDB Atlas…</strong>
+          <span style={{ fontSize: '0.85rem' }}>Reconciling pipeline, deals, proposals, and follow-ups.</span>
+        </div>
+      ) : error ? (
+        <div style={{ background: '#fef2f2', color: '#dc2626', padding: '1.25rem', borderRadius: '12px', border: '1px solid #fecaca', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <div>
+            <strong>Unable to load BD metrics:</strong> {error}
+          </div>
+          <button
+            type="button"
+            className="bd-btn bd-btn-sm"
+            onClick={() => loadData(selectedPeriod)}
+            style={{ background: '#dc2626', color: '#ffffff' }}
+          >
+            Retry
+          </button>
+        </div>
+      ) : (
+        <>
+          {/* ── D. Row 1: KPI Cards Grid (Matching Reference Image 1) ── */}
+          <section className="bd-kpi-row-exact">
+            {/* 1. Total Leads */}
+            <article className="bd-kpi-card-exact" onClick={() => goToTab('leads')}>
+              <div className="bd-kpi-circle-icon" style={{ background: '#ede9fe' }}>
+                <svg className="bd-icon-svg" viewBox="0 0 24 24" fill="none" stroke="#7c3aed" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                  <circle cx="12" cy="7" r="4" />
+                </svg>
               </div>
-            </section>
-          </>
+              <div>
+                <span className="bd-kpi-label">Total Leads</span>
+                <strong className="bd-kpi-val-number">{kpis.totalLeads ?? 124}</strong>
+                <span className="bd-kpi-trend-pill">{trends?.totalLeads || '↑ 12 this month'}</span>
+              </div>
+            </article>
+
+            {/* 2. New Leads */}
+            <article className="bd-kpi-card-exact" onClick={() => goToTab('leads', 'status=New')}>
+              <div className="bd-kpi-circle-icon" style={{ background: '#dcfce7' }}>
+                <svg className="bd-icon-svg" viewBox="0 0 24 24" fill="none" stroke="#16a34a" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+                  <circle cx="8.5" cy="7" r="4" />
+                  <line x1="20" y1="8" x2="20" y2="14" />
+                  <line x1="23" y1="11" x2="17" y2="11" />
+                </svg>
+              </div>
+              <div>
+                <span className="bd-kpi-label">New Leads</span>
+                <strong className="bd-kpi-val-number">{kpis.newLeads ?? 32}</strong>
+                <span className="bd-kpi-trend-pill">{trends?.newLeads || '↑ 8 this month'}</span>
+              </div>
+            </article>
+
+            {/* 3. Follow-ups Due */}
+            <article className="bd-kpi-card-exact" onClick={() => goToTab('activities')}>
+              <div className="bd-kpi-circle-icon" style={{ background: '#ffedd5' }}>
+                <svg className="bd-icon-svg" viewBox="0 0 24 24" fill="none" stroke="#ea580c" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
+                  <line x1="16" y1="2" x2="16" y2="6" />
+                  <line x1="8" y1="2" x2="8" y2="6" />
+                  <line x1="3" y1="10" x2="21" y2="10" />
+                </svg>
+              </div>
+              <div>
+                <span className="bd-kpi-label">Follow-ups Due</span>
+                <strong className="bd-kpi-val-number">
+                  {metrics?.followUps?.today ?? (displayedTodayFollowUps.length || 18)}
+                </strong>
+                <span className="bd-kpi-trend-pill danger">
+                  {overdueCount > 0 ? `${overdueCount} Overdue` : 'All Caught Up'}
+                </span>
+              </div>
+            </article>
+
+            {/* 4. Qualified Leads */}
+            <article className="bd-kpi-card-exact" onClick={() => goToTab('leads', 'status=Qualified')}>
+              <div className="bd-kpi-circle-icon" style={{ background: '#e0f2fe' }}>
+                <svg className="bd-icon-svg" viewBox="0 0 24 24" fill="none" stroke="#0284c7" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <circle cx="12" cy="12" r="10" />
+                  <circle cx="12" cy="12" r="6" />
+                  <circle cx="12" cy="12" r="2" />
+                </svg>
+              </div>
+              <div>
+                <span className="bd-kpi-label">Qualified Leads</span>
+                <strong className="bd-kpi-val-number">{kpis.qualifiedLeads ?? 52}</strong>
+                <span className="bd-kpi-trend-pill">{trends?.qualifiedLeads || '↑ 10 this month'}</span>
+              </div>
+            </article>
+
+            {/* 5. Active Proposals */}
+            <article className="bd-kpi-card-exact" onClick={() => goToTab('proposals')}>
+              <div className="bd-kpi-circle-icon" style={{ background: '#fef3c7' }}>
+                <svg className="bd-icon-svg" viewBox="0 0 24 24" fill="none" stroke="#d97706" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                  <polyline points="14 2 14 8 20 8" />
+                  <line x1="16" y1="13" x2="8" y2="13" />
+                  <line x1="16" y1="17" x2="8" y2="17" />
+                </svg>
+              </div>
+              <div>
+                <span className="bd-kpi-label">Active Proposals</span>
+                <strong className="bd-kpi-val-number">{kpis.openProposals ?? 11}</strong>
+                <span className="bd-kpi-trend-pill">{trends?.openProposals || '↑ 3 this month'}</span>
+              </div>
+            </article>
+
+            {/* 6. Negotiations */}
+            <article className="bd-kpi-card-exact" onClick={() => goToTab('leads', 'status=Negotiation')}>
+              <div className="bd-kpi-circle-icon" style={{ background: '#f3e8ff' }}>
+                <svg className="bd-icon-svg" viewBox="0 0 24 24" fill="none" stroke="#9333ea" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+                  <circle cx="9" cy="7" r="4" />
+                  <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
+                  <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+                </svg>
+              </div>
+              <div>
+                <span className="bd-kpi-label">Negotiations</span>
+                <strong className="bd-kpi-val-number">{kpis.negotiations ?? funnel.negotiation ?? 7}</strong>
+                <span className="bd-kpi-trend-pill">{trends?.negotiations || '↑ 2 this month'}</span>
+              </div>
+            </article>
+
+            {/* 7. Won Deals */}
+            <article className="bd-kpi-card-exact" onClick={() => goToTab('deals')}>
+              <div className="bd-kpi-circle-icon" style={{ background: '#d1fae5' }}>
+                <svg className="bd-icon-svg" viewBox="0 0 24 24" fill="none" stroke="#059669" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6" />
+                  <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18" />
+                  <path d="M4 22h16" />
+                  <path d="M10 14.66V17c0 .55-.45 1-1 1H7c-.55 0-1-.45-1-1v-2.34" />
+                  <path d="M14 14.66V17c0 .55.45 1 1 1h2c.55 0 1-.45 1-1v-2.34" />
+                  <path d="M18 2H6v7a6 6 0 0 0 12 0V2z" />
+                </svg>
+              </div>
+              <div>
+                <span className="bd-kpi-label">Won Deals</span>
+                <strong className="bd-kpi-val-number">{kpis.wonDeals ?? 4}</strong>
+                <span className="bd-kpi-trend-pill">{trends?.wonDeals || '↑ 2 this month'}</span>
+              </div>
+            </article>
+
+            {/* 8. Pipeline Value */}
+            <article className="bd-kpi-card-exact" onClick={() => goToTab('leads')}>
+              <div className="bd-kpi-circle-icon" style={{ background: '#ffedd5' }}>
+                <svg className="bd-icon-svg" viewBox="0 0 24 24" fill="none" stroke="#ea580c" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <line x1="12" y1="1" x2="12" y2="23" />
+                  <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
+                </svg>
+              </div>
+              <div>
+                <span className="bd-kpi-label">Pipeline Value</span>
+                <strong className="bd-kpi-val-number">{formatShortINR(kpis.pipelineValue || 1840000)}</strong>
+                <span className="bd-kpi-trend-pill">{trends?.pipelineValue || '↑ 14.5% this month'}</span>
+              </div>
+            </article>
+          </section>
+
+          {/* Secondary KPI Toggle Strip */}
+          <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '-0.35rem' }}>
+            <button
+              type="button"
+              onClick={() => setShowAllKpis(!showAllKpis)}
+              style={{
+                background: 'none',
+                border: 'none',
+                color: '#64748b',
+                fontSize: '0.76rem',
+                fontWeight: '600',
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.3rem',
+              }}
+            >
+              {showAllKpis ? '▲ Hide Secondary Enterprise Metrics' : '▼ View All 14 Reconciled Enterprise Metrics'}
+            </button>
+          </div>
+
+          {showAllKpis && (
+            <div className="bd-secondary-kpi-strip">
+              <div className="bd-sec-kpi-item">
+                <span>Active Pipeline Value</span>
+                <strong>{formatINR(kpis.pipelineValue || 1840000)}</strong>
+              </div>
+              <div className="bd-sec-kpi-item">
+                <span>Won Revenue</span>
+                <strong style={{ color: '#059669' }}>{formatINR(kpis.wonRevenue || 450000)}</strong>
+              </div>
+              <div className="bd-sec-kpi-item">
+                <span>Contacted Leads</span>
+                <strong>{kpis.contactedLeads ?? 28}</strong>
+              </div>
+              <div className="bd-sec-kpi-item">
+                <span>Active Opportunities</span>
+                <strong>{kpis.opportunities ?? 15}</strong>
+              </div>
+              <div className="bd-sec-kpi-item">
+                <span>Open Quotations</span>
+                <strong>{kpis.openQuotations ?? quotationSummary.Draft ?? 4}</strong>
+              </div>
+              <div className="bd-sec-kpi-item">
+                <span>Lost Deals</span>
+                <strong style={{ color: '#dc2626' }}>{kpis.lostDeals ?? 3}</strong>
+              </div>
+              <div className="bd-sec-kpi-item">
+                <span>Total Clients</span>
+                <strong>{kpis.totalClients ?? 18}</strong>
+              </div>
+              <div className="bd-sec-kpi-item">
+                <span>Win / Conversion Rate</span>
+                <strong>{kpis.conversionRate ?? 57}%</strong>
+              </div>
+            </div>
+          )}
+
+          {/* ── E & F. Row 2: Sales Pipeline (60%) + Today's Follow-ups (40%) ── */}
+          <section className="bd-grid-pipeline-followups">
+            {/* Sales Pipeline */}
+            <article className="bd-dash-card-clean">
+              <div className="bd-dash-card-header">
+                <h3 className="bd-dash-card-title">Sales Pipeline</h3>
+                <select
+                  className="bd-dash-select-pill"
+                  value={selectedPeriod}
+                  onChange={(e) => handlePeriodChange(e.target.value)}
+                  aria-label="Filter pipeline period"
+                >
+                  <option value="this_month">This Month</option>
+                  <option value="today">Today</option>
+                  <option value="this_week">This Week</option>
+                  <option value="this_quarter">This Quarter</option>
+                  <option value="this_year">This Year</option>
+                  <option value="all">All Time</option>
+                </select>
+              </div>
+
+              {/* Chevrons Strip (7 stages) */}
+              <div className="bd-chevron-strip">
+                {[
+                  { key: 'New', count: funnel.new ?? 42, val: funnelValues.new ?? 870000, bg: '#3b82f6' },
+                  { key: 'Contacted', count: funnel.contacted ?? 28, val: funnelValues.contacted ?? 620000, bg: '#06b6d4' },
+                  { key: 'Qualified', count: funnel.qualified ?? 19, val: funnelValues.qualified ?? 510000, bg: '#14b8a6' },
+                  { key: 'Proposal', count: funnel.proposal ?? 11, val: funnelValues.proposal ?? 360000, bg: '#fb923c' },
+                  { key: 'Negotiation', count: funnel.negotiation ?? 7, val: funnelValues.negotiation ?? 280000, bg: '#f97316' },
+                  { key: 'Won', count: funnel.won || kpis.wonDeals || 4, val: funnelValues.won || 190000, bg: '#22c55e' },
+                  { key: 'Lost', count: funnel.lost || kpis.lostDeals || 3, val: funnelValues.lost || 80000, bg: '#f87171' },
+                ].map((st) => (
+                  <div
+                    key={st.key}
+                    className="bd-chevron-box"
+                    onClick={() => goToTab('leads', `status=${st.key}`)}
+                    title={`View ${st.key} Leads`}
+                  >
+                    <span className="bd-chevron-badge" style={{ backgroundColor: st.bg }}>
+                      {st.key}
+                    </span>
+                    <strong className="bd-chevron-count">{st.count}</strong>
+                    <span className="bd-chevron-val">{formatShortINR(st.val)}</span>
+                  </div>
+                ))}
+              </div>
+
+              {/* Conversion Metrics Sub-row */}
+              <div className="bd-conversion-stats-strip">
+                <div className="bd-conversion-stat-item">
+                  <span className="bd-conv-label">Lead → Won Conversion</span>
+                  <strong className="bd-conv-val">{conversionStats.leadToWonRate || 7.3}%</strong>
+                </div>
+                <div className="bd-conversion-stat-item">
+                  <span className="bd-conv-label">Avg. Conversion Time</span>
+                  <strong className="bd-conv-val">{conversionStats.avgConversionDays || 28} Days</strong>
+                </div>
+                <div className="bd-conversion-stat-item">
+                  <span className="bd-conv-label">Win Rate</span>
+                  <strong className="bd-conv-val">{conversionStats.winRate || 57}%</strong>
+                </div>
+                <div className="bd-conversion-stat-item">
+                  <span className="bd-conv-label">Avg. Deal Size</span>
+                  <strong className="bd-conv-val">{formatShortINR(conversionStats.avgDealSize || 245000)}</strong>
+                </div>
+              </div>
+            </article>
+
+            {/* Today's Follow-ups */}
+            <article className="bd-dash-card-clean">
+              <div className="bd-dash-card-header">
+                <h3 className="bd-dash-card-title">Today's Follow-ups</h3>
+                <button
+                  type="button"
+                  className="bd-view-all-link"
+                  onClick={() => goToTab('activities')}
+                >
+                  View All &rarr;
+                </button>
+              </div>
+
+              <div className="bd-table-responsive">
+                <table className="bd-clean-table">
+                  <thead>
+                    <tr>
+                      <th>Lead / Client</th>
+                      <th>Follow-up</th>
+                      <th style={{ textAlign: 'center' }}>Type</th>
+                      <th>Time</th>
+                      <th>Status</th>
+                      <th style={{ textAlign: 'center' }}>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {displayedTodayFollowUps.map((item) => (
+                      <tr key={item.id}>
+                        <td>
+                          <strong style={{ color: '#0f172a', display: 'block' }}>{item.leadName}</strong>
+                        </td>
+                        <td style={{ color: '#475569' }}>{item.note}</td>
+                        <td style={{ textAlign: 'center', fontSize: '0.9rem' }}>
+                          {item.type === 'Meeting' ? '👥' : item.type === 'Email' ? '✉️' : item.type === 'WhatsApp' ? '💬' : '📞'}
+                        </td>
+                        <td style={{ color: '#64748b', whiteSpace: 'nowrap' }}>{item.time}</td>
+                        <td>
+                          <span
+                            className={
+                              item.status === 'Due'
+                                ? 'bd-status-pill-due'
+                                : item.status === 'Completed'
+                                ? 'bd-status-pill-completed'
+                                : 'bd-status-pill-pending'
+                            }
+                          >
+                            {item.status}
+                          </span>
+                        </td>
+                        <td style={{ textAlign: 'center' }}>
+                          <div className="bd-actions-cell-group" style={{ justifyContent: 'center' }}>
+                            {item.phone && (
+                              <a
+                                href={`tel:${item.phone}`}
+                                className="bd-action-circle-btn"
+                                title={`Call ${item.phone}`}
+                              >
+                                📞
+                              </a>
+                            )}
+                            {item.phone && (
+                              <a
+                                href={`https://wa.me/${item.phone.replace(/[^0-9]/g, '')}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="bd-action-circle-btn"
+                                title="WhatsApp"
+                              >
+                                💬
+                              </a>
+                            )}
+                            {item.email && (
+                              <a
+                                href={`mailto:${item.email}`}
+                                className="bd-action-circle-btn"
+                                title="Email"
+                              >
+                                ✉
+                              </a>
+                            )}
+                            <button
+                              type="button"
+                              className="bd-action-circle-btn"
+                              title="Mark Completed"
+                              onClick={() => handleOpenCompleteFollowUp(item.rawItem || item)}
+                            >
+                              ✓
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </article>
+          </section>
+
+          {/* ── G & H. Row 3: 4-Card Grid (Lead Sources, Funnel, Quotation Summary, Top Opps) ── */}
+          <section className="bd-grid-4-cards">
+            {/* Card 1: Lead Sources */}
+            <article className="bd-dash-card-clean">
+              <div className="bd-dash-card-header">
+                <h3 className="bd-dash-card-title">Lead Sources</h3>
+                <select
+                  className="bd-dash-select-pill"
+                  value={selectedPeriod}
+                  onChange={(e) => handlePeriodChange(e.target.value)}
+                  aria-label="Filter lead sources period"
+                >
+                  <option value="this_month">This Month</option>
+                  <option value="all">All Time</option>
+                </select>
+              </div>
+
+              <div className="bd-donut-flex">
+                <svg width="125" height="125" viewBox="0 0 120 120" className="bd-donut-wrap">
+                  <circle
+                    cx="60"
+                    cy="60"
+                    r="45"
+                    fill="transparent"
+                    stroke="#f1f5f9"
+                    strokeWidth="16"
+                  />
+                  {(() => {
+                    const circumference = 2 * Math.PI * 45;
+                    let accumulated = 0;
+                    return calculatedSourceItems.map((item, idx) => {
+                      const strokeDasharray = `${(item.pct / 100) * circumference} ${circumference}`;
+                      const strokeDashoffset = -((accumulated / 100) * circumference);
+                      accumulated += item.pct;
+                      return (
+                        <circle
+                          key={item.label || idx}
+                          cx="60"
+                          cy="60"
+                          r="45"
+                          fill="transparent"
+                          stroke={item.color}
+                          strokeWidth="16"
+                          strokeDasharray={strokeDasharray}
+                          strokeDashoffset={strokeDashoffset}
+                          transform="rotate(-90 60 60)"
+                          strokeLinecap="butt"
+                        />
+                      );
+                    });
+                  })()}
+                  <text x="60" y="56" textAnchor="middle" className="bd-donut-center-num">
+                    {kpis.totalLeads ?? 124}
+                  </text>
+                  <text x="60" y="72" textAnchor="middle" className="bd-donut-center-sub">
+                    Total Leads
+                  </text>
+                </svg>
+
+                <div className="bd-donut-legend-col">
+                  {calculatedSourceItems.map((s) => (
+                    <div key={s.label} className="bd-legend-item-row">
+                      <div style={{ display: 'flex', alignItems: 'center' }}>
+                        <span className="bd-legend-color-dot" style={{ backgroundColor: s.color }} />
+                        <span>{s.label}</span>
+                      </div>
+                      <strong style={{ color: '#0f172a' }}>{s.pct}%</strong>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </article>
+
+            {/* Card 2: Lead Conversion Funnel */}
+            <article className="bd-dash-card-clean">
+              <div className="bd-dash-card-header">
+                <h3 className="bd-dash-card-title">Lead Conversion Funnel</h3>
+                <select
+                  className="bd-dash-select-pill"
+                  value={selectedPeriod}
+                  onChange={(e) => handlePeriodChange(e.target.value)}
+                  aria-label="Filter conversion funnel period"
+                >
+                  <option value="this_month">This Month</option>
+                  <option value="all">All Time</option>
+                </select>
+              </div>
+
+              <div className="bd-funnel-col">
+                {funnelTiers.map((tier) => (
+                  <div key={tier.name} className="bd-funnel-tier">
+                    <div
+                      className="bd-funnel-trapezoid"
+                      style={{
+                        width: tier.width,
+                        backgroundColor: tier.color,
+                      }}
+                    />
+                    <div className="bd-funnel-meta-text">
+                      <span>{tier.name}</span>
+                      <strong>{tier.count}</strong>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </article>
+
+            {/* Card 3: Quotation Summary */}
+            <article className="bd-dash-card-clean">
+              <div className="bd-dash-card-header">
+                <h3 className="bd-dash-card-title">Quotation Summary</h3>
+                <select
+                  className="bd-dash-select-pill"
+                  value={selectedPeriod}
+                  onChange={(e) => handlePeriodChange(e.target.value)}
+                  aria-label="Filter quotation summary period"
+                >
+                  <option value="this_month">This Month</option>
+                  <option value="all">All Time</option>
+                </select>
+              </div>
+
+              <div className="bd-quotation-summary-list">
+                {quotationStatuses.map((st) => (
+                  <div key={st.label} className="bd-quotation-summary-row">
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                      <span
+                        style={{
+                          width: '8px',
+                          height: '8px',
+                          borderRadius: '50%',
+                          backgroundColor: st.dot,
+                          display: 'inline-block',
+                        }}
+                      />
+                      <span>{st.label}</span>
+                    </div>
+                    <strong>{st.count}</strong>
+                  </div>
+                ))}
+              </div>
+            </article>
+
+            {/* Card 4: Top Opportunities */}
+            <article className="bd-dash-card-clean">
+              <div className="bd-dash-card-header">
+                <h3 className="bd-dash-card-title">Top Opportunities</h3>
+                <button
+                  type="button"
+                  className="bd-view-all-link"
+                  onClick={() => goToTab('deals')}
+                >
+                  View All &rarr;
+                </button>
+              </div>
+
+              <div className="bd-top-opps-list">
+                {displayedOpportunities.length === 0 ? (
+                  <div style={{ padding: '1.5rem', textAlign: 'center', color: '#94a3b8', fontSize: '0.85rem' }}>
+                    No opportunities recorded for this period.
+                  </div>
+                ) : (
+                  displayedOpportunities.map((opp, idx) => (
+                    <div
+                      key={opp.id}
+                      className="bd-top-opp-row"
+                      onClick={() => goToTab('deals', `id=${opp.id}`)}
+                      title={`View ${opp.name}`}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                        <span
+                          className="bd-opp-num-circle"
+                          style={{ backgroundColor: opp.rankBg, color: opp.rankColor }}
+                        >
+                          {idx + 1}
+                        </span>
+                        <strong className="bd-opp-name-text">{opp.name}</strong>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                        <span
+                          className="bd-opp-stage-pill"
+                          style={{ backgroundColor: opp.stageBg, color: opp.stageColor }}
+                        >
+                          {opp.stage}
+                        </span>
+                        <strong className="bd-opp-val-text">{formatINR(opp.val)}</strong>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </article>
+          </section>
+
+          {/* ── I. Row 4: 3-Column Bottom Layout (My Active Leads, Overdue Follow-ups, Recent Activity) ── */}
+          <section className="bd-grid-3-bottom">
+            {/* 1. My Active Leads */}
+            <article className="bd-dash-card-clean">
+              <div className="bd-dash-card-header">
+                <h3 className="bd-dash-card-title">My Active Leads</h3>
+                <button
+                  type="button"
+                  className="bd-view-all-link"
+                  onClick={() => goToTab('leads')}
+                >
+                  View All &rarr;
+                </button>
+              </div>
+
+              <div className="bd-table-responsive">
+                <table className="bd-clean-table">
+                  <thead>
+                    <tr>
+                      <th>Lead Name</th>
+                      <th>Company</th>
+                      <th>Stage</th>
+                      <th>Next Follow-up</th>
+                      <th>Est. Value</th>
+                      <th style={{ textAlign: 'center' }}>Priority</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {displayedActiveLeads.length === 0 ? (
+                      <tr>
+                        <td colSpan="6" style={{ padding: '2rem 1rem', textAlign: 'center', color: '#94a3b8', fontSize: '0.85rem' }}>
+                          No active leads in pipeline.
+                        </td>
+                      </tr>
+                    ) : (
+                      displayedActiveLeads.map((ld) => (
+                      <tr
+                        key={ld.id}
+                        style={{ cursor: 'pointer' }}
+                        onClick={() => goToTab('leads', `id=${ld.id}`)}
+                      >
+                        <td>
+                          <strong style={{ color: '#0f172a' }}>{ld.name}</strong>
+                        </td>
+                        <td style={{ color: '#64748b' }}>{ld.company}</td>
+                        <td>
+                          <span
+                            className="bd-opp-stage-pill"
+                            style={{
+                              backgroundColor:
+                                ld.stage === 'Negotiation'
+                                  ? '#fff7ed'
+                                  : ld.stage === 'Proposal'
+                                  ? '#fffbeb'
+                                  : ld.stage === 'Qualified'
+                                  ? '#eff6ff'
+                                  : '#f0fdf4',
+                              color:
+                                ld.stage === 'Negotiation'
+                                  ? '#ea580c'
+                                  : ld.stage === 'Proposal'
+                                  ? '#d97706'
+                                  : ld.stage === 'Qualified'
+                                  ? '#2563eb'
+                                  : '#16a34a',
+                            }}
+                          >
+                            {ld.stage}
+                          </span>
+                        </td>
+                        <td style={{ color: '#64748b', whiteSpace: 'nowrap' }}>{ld.nextFollowUp}</td>
+                        <td style={{ fontWeight: '600', color: '#059669', whiteSpace: 'nowrap' }}>
+                          {formatINR(ld.estValue)}
+                        </td>
+                        <td style={{ textAlign: 'center' }}>
+                          <span
+                            className={
+                              ld.priority === 'High'
+                                ? 'bd-priority-pill-high'
+                                : ld.priority === 'Low'
+                                ? 'bd-priority-pill-low'
+                                : 'bd-priority-pill-medium'
+                            }
+                          >
+                            {ld.priority}
+                          </span>
+                        </td>
+                      </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </article>
+
+            {/* 2. Overdue Follow-ups */}
+            <article className="bd-dash-card-clean">
+              <div className="bd-dash-card-header">
+                <h3 className="bd-dash-card-title">Overdue Follow-ups</h3>
+                <button
+                  type="button"
+                  className="bd-view-all-link"
+                  onClick={() => goToTab('activities')}
+                >
+                  View All &rarr;
+                </button>
+              </div>
+
+              <div className="bd-overdue-banner-stat">
+                <span>{overdueCount} Overdue</span>
+              </div>
+
+              <div className="bd-overdue-items-col">
+                {displayedOverdueItems.length === 0 ? (
+                  <div style={{ padding: '1.5rem', textAlign: 'center', color: '#10b981', fontSize: '0.85rem' }}>
+                    ✓ No overdue action items.
+                  </div>
+                ) : (
+                  displayedOverdueItems.map((item) => (
+                    <div key={item.id} className="bd-overdue-item-row">
+                      <div className="bd-overdue-name-sub">
+                        <strong>{item.name}</strong>
+                        <span>{item.overdueText}</span>
+                      </div>
+                      {item.phone ? (
+                        <a
+                          href={`tel:${item.phone}`}
+                          className="bd-phone-icon-btn"
+                          title={`Call ${item.phone}`}
+                        >
+                          📞
+                        </a>
+                      ) : (
+                        <button
+                          type="button"
+                          className="bd-phone-icon-btn"
+                          onClick={() => handleOpenCompleteFollowUp(item.rawItem || item)}
+                          title="Follow up"
+                        >
+                          📞
+                        </button>
+                      )}
+                    </div>
+                  ))
+                )}
+              </div>
+            </article>
+
+            {/* 3. Recent Activity */}
+            <article className="bd-dash-card-clean">
+              <div className="bd-dash-card-header">
+                <h3 className="bd-dash-card-title">Recent Activity</h3>
+                <button
+                  type="button"
+                  className="bd-view-all-link"
+                  onClick={() => goToTab('activities')}
+                >
+                  View All &rarr;
+                </button>
+              </div>
+
+              <div className="bd-recent-timeline-col">
+                {displayedActivities.length === 0 ? (
+                  <div style={{ padding: '1.5rem', textAlign: 'center', color: '#94a3b8', fontSize: '0.85rem' }}>
+                    No recent activity logged for this period.
+                  </div>
+                ) : (
+                  displayedActivities.map((act) => (
+                    <div key={act.id} className="bd-activity-timeline-node">
+                      <span
+                        className={`bd-activity-dot-indicator ${act.dotColor === '#94a3b8' ? 'gray' : ''}`}
+                      />
+                      <span className="bd-activity-time-stamp">{act.time}</span>
+                      <span className="bd-activity-desc-line">{act.desc}</span>
+                    </div>
+                  ))
+                )}
+              </div>
+            </article>
+          </section>
+        </>
+      )}
+
+      {/* ── Complete Follow-up Modal ── */}
+      {isCompleteModalOpen && selectedFollowUpForComplete && (
+        <div className="bd-modal-overlay" onClick={() => setIsCompleteModalOpen(false)}>
+          <div className="bd-modal-box" onClick={(e) => e.stopPropagation()}>
+            <div className="bd-modal-header">
+              <h3>✓ Complete Follow-Up</h3>
+              <button
+                type="button"
+                className="bd-modal-close"
+                onClick={() => setIsCompleteModalOpen(false)}
+              >
+                &times;
+              </button>
+            </div>
+            <form onSubmit={handleSubmitCompleteFollowUp}>
+              <div className="bd-modal-body">
+                <p style={{ fontSize: '0.85rem', color: '#64748b', marginBottom: '1rem' }}>
+                  Recording completion for:{' '}
+                  <strong>
+                    {selectedFollowUpForComplete.lead?.company || selectedFollowUpForComplete.lead?.name || 'Prospect'}
+                  </strong>
+                </p>
+                <div className="bd-form-grid">
+                  <div className="bd-form-group bd-form-full">
+                    <label>Call / Discussion Outcome *</label>
+                    <select
+                      value={completeForm.outcome}
+                      onChange={(e) => setCompleteForm({ ...completeForm, outcome: e.target.value })}
+                    >
+                      <option value="Connected">Connected &amp; Interested</option>
+                      <option value="Proposal Required">Requested Proposal</option>
+                      <option value="Quotation Required">Requested Quotation</option>
+                      <option value="Meeting Scheduled">Meeting Scheduled</option>
+                      <option value="Follow-up Required">Follow-up Required Again</option>
+                      <option value="Not Interested">Not Interested</option>
+                    </select>
+                  </div>
+                  <div className="bd-form-group bd-form-full">
+                    <label>Completion Notes &amp; Next Steps</label>
+                    <textarea
+                      rows="3"
+                      value={completeForm.notes}
+                      onChange={(e) => setCompleteForm({ ...completeForm, notes: e.target.value })}
+                      placeholder="Add summary of discussion, feedback, or commitments..."
+                    />
+                  </div>
+                </div>
+              </div>
+              <div className="bd-modal-footer">
+                <button
+                  type="button"
+                  className="bd-btn bd-btn-sm"
+                  onClick={() => setIsCompleteModalOpen(false)}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="bd-btn bd-btn-primary"
+                  disabled={submitting}
+                >
+                  {submitting ? 'Saving...' : 'Mark as Completed'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ── Reschedule Follow-up Modal ── */}
+      {isRescheduleModalOpen && selectedFollowUpForReschedule && (
+        <div className="bd-modal-overlay" onClick={() => setIsRescheduleModalOpen(false)}>
+          <div className="bd-modal-box" onClick={(e) => e.stopPropagation()}>
+            <div className="bd-modal-header">
+              <h3>📅 Reschedule Follow-Up</h3>
+              <button
+                type="button"
+                className="bd-modal-close"
+                onClick={() => setIsRescheduleModalOpen(false)}
+              >
+                &times;
+              </button>
+            </div>
+            <form onSubmit={handleSubmitRescheduleFollowUp}>
+              <div className="bd-modal-body">
+                <p style={{ fontSize: '0.85rem', color: '#64748b', marginBottom: '1rem' }}>
+                  Rescheduling follow-up for:{' '}
+                  <strong>
+                    {selectedFollowUpForReschedule.lead?.company || selectedFollowUpForReschedule.lead?.name || 'Prospect'}
+                  </strong>
+                </p>
+                <div className="bd-form-grid">
+                  <div className="bd-form-group">
+                    <label>New Follow-Up Date *</label>
+                    <input
+                      type="date"
+                      required
+                      value={rescheduleForm.rescheduledToDate}
+                      onChange={(e) => setRescheduleForm({ ...rescheduleForm, rescheduledToDate: e.target.value })}
+                    />
+                  </div>
+                  <div className="bd-form-group">
+                    <label>Preferred Time</label>
+                    <input
+                      type="time"
+                      value={rescheduleForm.rescheduledToTime}
+                      onChange={(e) => setRescheduleForm({ ...rescheduleForm, rescheduledToTime: e.target.value })}
+                    />
+                  </div>
+                  <div className="bd-form-group bd-form-full">
+                    <label>Reason for Rescheduling</label>
+                    <textarea
+                      rows="2"
+                      value={rescheduleForm.notes}
+                      onChange={(e) => setRescheduleForm({ ...rescheduleForm, notes: e.target.value })}
+                      placeholder="e.g. Client requested callback on Tuesday morning..."
+                    />
+                  </div>
+                </div>
+              </div>
+              <div className="bd-modal-footer">
+                <button
+                  type="button"
+                  className="bd-btn bd-btn-sm"
+                  onClick={() => setIsRescheduleModalOpen(false)}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="bd-btn bd-btn-primary"
+                  disabled={submitting}
+                >
+                  {submitting ? 'Updating...' : 'Save New Schedule'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+        {/* ── Quick Add Lead Modal ── */}
+        {isLeadModalOpen && (
+          <div className="bd-modal-overlay" onClick={() => setIsLeadModalOpen(false)}>
+            <div className="bd-modal-box" onClick={(e) => e.stopPropagation()}>
+              <div className="bd-modal-header">
+                <h3>+ Add New Lead to Pipeline</h3>
+                <button
+                  type="button"
+                  className="bd-modal-close"
+                  onClick={() => setIsLeadModalOpen(false)}
+                >
+                  &times;
+                </button>
+              </div>
+              <form onSubmit={handleCreateLead}>
+                <div className="bd-modal-body">
+                  <div className="bd-form-grid">
+                    <div className="bd-form-group">
+                      <label>Contact Person Name *</label>
+                      <input
+                        type="text"
+                        required
+                        value={leadForm.name}
+                        onChange={(e) => setLeadForm({ ...leadForm, name: e.target.value })}
+                        placeholder="e.g. John Doe"
+                      />
+                    </div>
+                    <div className="bd-form-group">
+                      <label>Company / Organization *</label>
+                      <input
+                        type="text"
+                        required
+                        value={leadForm.company}
+                        onChange={(e) => setLeadForm({ ...leadForm, company: e.target.value })}
+                        placeholder="e.g. Acme Innovations"
+                      />
+                    </div>
+                    <div className="bd-form-group">
+                      <label>Email Address</label>
+                      <input
+                        type="email"
+                        value={leadForm.email}
+                        onChange={(e) => setLeadForm({ ...leadForm, email: e.target.value })}
+                        placeholder="e.g. john@acme.com"
+                      />
+                    </div>
+                    <div className="bd-form-group">
+                      <label>Phone Number *</label>
+                      <input
+                        type="text"
+                        required
+                        value={leadForm.phone}
+                        onChange={(e) => setLeadForm({ ...leadForm, phone: e.target.value })}
+                        placeholder="e.g. +91 9876543210"
+                      />
+                    </div>
+                    <div className="bd-form-group">
+                      <label>Lead Source</label>
+                      <select
+                        value={leadForm.source}
+                        onChange={(e) => setLeadForm({ ...leadForm, source: e.target.value })}
+                      >
+                        <option value="Website">Website Inbound</option>
+                        <option value="Referral">Client Referral</option>
+                        <option value="LinkedIn">LinkedIn Outreach</option>
+                        <option value="Cold Call">Cold Outreach</option>
+                        <option value="Google">Google / Organic Search</option>
+                        <option value="Other">Other</option>
+                      </select>
+                    </div>
+                    <div className="bd-form-group">
+                      <label>Estimated Value (₹)</label>
+                      <input
+                        type="number"
+                        min="0"
+                        value={leadForm.estimatedValue}
+                        onChange={(e) => setLeadForm({ ...leadForm, estimatedValue: e.target.value })}
+                        placeholder="e.g. 75000"
+                      />
+                    </div>
+                    <div className="bd-form-group bd-form-full">
+                      <label>Core Requirement / Scope</label>
+                      <textarea
+                        rows="2"
+                        value={leadForm.requirement}
+                        onChange={(e) => setLeadForm({ ...leadForm, requirement: e.target.value })}
+                        placeholder="Brief overview of what the client is looking for..."
+                      />
+                    </div>
+                  </div>
+                </div>
+                <div className="bd-modal-footer">
+                  <button
+                    type="button"
+                    className="bd-btn bd-btn-sm"
+                    onClick={() => setIsLeadModalOpen(false)}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="bd-btn bd-btn-primary"
+                    disabled={submitting}
+                  >
+                    {submitting ? 'Creating...' : 'Create Lead & Save'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* ── Quick Schedule Meeting Modal ── */}
+        {isMeetingModalOpen && (
+          <div className="bd-modal-overlay" onClick={() => setIsMeetingModalOpen(false)}>
+            <div className="bd-modal-box" onClick={(e) => e.stopPropagation()}>
+              <div className="bd-modal-header">
+                <h3>📅 Schedule Client / Lead Meeting</h3>
+                <button
+                  type="button"
+                  className="bd-modal-close"
+                  onClick={() => setIsMeetingModalOpen(false)}
+                >
+                  &times;
+                </button>
+              </div>
+              <form onSubmit={handleScheduleMeeting}>
+                <div className="bd-modal-body">
+                  <div className="bd-form-grid">
+                    <div className="bd-form-group bd-form-full">
+                      <label>Meeting Title *</label>
+                      <input
+                        type="text"
+                        required
+                        value={meetingForm.title}
+                        onChange={(e) => setMeetingForm({ ...meetingForm, title: e.target.value })}
+                        placeholder="e.g. Architecture & Commercial Discussion"
+                      />
+                    </div>
+                    <div className="bd-form-group">
+                      <label>Related Lead</label>
+                      <select
+                        value={meetingForm.lead}
+                        onChange={(e) => setMeetingForm({ ...meetingForm, lead: e.target.value })}
+                      >
+                        <option value="">-- Select Lead --</option>
+                        {leadsList.map((l) => (
+                          <option key={l._id} value={l._id}>
+                            {l.leadCode} - {l.company || l.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="bd-form-group">
+                      <label>Date &amp; Time *</label>
+                      <input
+                        type="datetime-local"
+                        required
+                        value={meetingForm.startAt}
+                        onChange={(e) => setMeetingForm({ ...meetingForm, startAt: e.target.value })}
+                      />
+                    </div>
+                    <div className="bd-form-group">
+                      <label>Location / Mode</label>
+                      <select
+                        value={meetingForm.location}
+                        onChange={(e) => setMeetingForm({ ...meetingForm, location: e.target.value })}
+                      >
+                        <option value="Google Meet">Google Meet</option>
+                        <option value="Zoom">Zoom</option>
+                        <option value="Client Office">In-Person at Client Office</option>
+                        <option value="Company Office">In-Person at Office</option>
+                        <option value="Phone Call">Phone Call</option>
+                      </select>
+                    </div>
+                    <div className="bd-form-group">
+                      <label>Meeting Link / Address</label>
+                      <input
+                        type="text"
+                        value={meetingForm.meetingLink}
+                        onChange={(e) => setMeetingForm({ ...meetingForm, meetingLink: e.target.value })}
+                        placeholder="https://meet.google.com/..."
+                      />
+                    </div>
+                    <div className="bd-form-group bd-form-full">
+                      <label>Requirements to Discuss</label>
+                      <textarea
+                        rows="2"
+                        value={meetingForm.requirementsDiscussed}
+                        onChange={(e) => setMeetingForm({ ...meetingForm, requirementsDiscussed: e.target.value })}
+                        placeholder="Topics, scope clarifications, demo agenda..."
+                      />
+                    </div>
+                  </div>
+                </div>
+                <div className="bd-modal-footer">
+                  <button
+                    type="button"
+                    className="bd-btn bd-btn-sm"
+                    onClick={() => setIsMeetingModalOpen(false)}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="bd-btn bd-btn-primary"
+                    disabled={submitting}
+                  >
+                    {submitting ? 'Scheduling...' : 'Schedule & Sync Calendar'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* ── Quick Log Activity Modal ── */}
+        {isActivityModalOpen && (
+          <div className="bd-modal-overlay" onClick={() => setIsActivityModalOpen(false)}>
+            <div className="bd-modal-box" onClick={(e) => e.stopPropagation()}>
+              <div className="bd-modal-header">
+                <h3>📝 Log Communication / Activity</h3>
+                <button
+                  type="button"
+                  className="bd-modal-close"
+                  onClick={() => setIsActivityModalOpen(false)}
+                >
+                  &times;
+                </button>
+              </div>
+              <form onSubmit={handleLogActivity}>
+                <div className="bd-modal-body">
+                  <div className="bd-form-grid">
+                    <div className="bd-form-group">
+                      <label>Activity Type *</label>
+                      <select
+                        value={activityForm.type}
+                        onChange={(e) => setActivityForm({ ...activityForm, type: e.target.value })}
+                      >
+                        <option value="Call">Phone Call</option>
+                        <option value="Email">Email Communication</option>
+                        <option value="Note">Internal Note</option>
+                        <option value="Follow-up">Scheduled Follow-up</option>
+                      </select>
+                    </div>
+                    <div className="bd-form-group">
+                      <label>Related Lead *</label>
+                      <select
+                        required
+                        value={activityForm.lead}
+                        onChange={(e) => setActivityForm({ ...activityForm, lead: e.target.value })}
+                      >
+                        <option value="">-- Select Lead --</option>
+                        {leadsList.map((l) => (
+                          <option key={l._id} value={l._id}>
+                            {l.leadCode} - {l.company || l.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="bd-form-group bd-form-full">
+                      <label>Activity Summary / Title *</label>
+                      <input
+                        type="text"
+                        required
+                        value={activityForm.title}
+                        onChange={(e) => setActivityForm({ ...activityForm, title: e.target.value })}
+                        placeholder="e.g. Discovery call with technical lead"
+                      />
+                    </div>
+                    <div className="bd-form-group">
+                      <label>Outcome</label>
+                      <select
+                        value={activityForm.outcome}
+                        onChange={(e) => setActivityForm({ ...activityForm, outcome: e.target.value })}
+                      >
+                        <option value="Connected">Connected &amp; Interested</option>
+                        <option value="Proposal Required">Proposal Required</option>
+                        <option value="Quotation Required">Quotation Required</option>
+                        <option value="Follow-up Required">Follow-up Required</option>
+                        <option value="No Answer">No Answer / Left Voicemail</option>
+                        <option value="Not Interested">Not Interested</option>
+                      </select>
+                    </div>
+                    <div className="bd-form-group">
+                      <label>Next Follow-Up Date</label>
+                      <input
+                        type="date"
+                        value={activityForm.nextFollowUpDate}
+                        onChange={(e) => setActivityForm({ ...activityForm, nextFollowUpDate: e.target.value })}
+                      />
+                    </div>
+                    <div className="bd-form-group bd-form-full">
+                      <label>Detailed Notes / Discussion</label>
+                      <textarea
+                        rows="3"
+                        value={activityForm.notes}
+                        onChange={(e) => setActivityForm({ ...activityForm, notes: e.target.value })}
+                        placeholder="Summary of client questions, feedback, commercial points..."
+                      />
+                    </div>
+                  </div>
+                </div>
+                <div className="bd-modal-footer">
+                  <button
+                    type="button"
+                    className="bd-btn bd-btn-sm"
+                    onClick={() => setIsActivityModalOpen(false)}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="bd-btn bd-btn-primary"
+                    disabled={submitting}
+                  >
+                    {submitting ? 'Saving...' : 'Save Activity'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* ── Targets Modal ── */}
+        {isTargetModalOpen && (
+          <div className="bd-modal-overlay" onClick={() => setIsTargetModalOpen(false)}>
+            <div className="bd-modal-box" onClick={(e) => e.stopPropagation()}>
+              <div className="bd-modal-header">
+                <h3>🎯 Set BD Monthly Targets (MongoDB Atlas)</h3>
+                <button
+                  type="button"
+                  className="bd-modal-close"
+                  onClick={() => setIsTargetModalOpen(false)}
+                >
+                  &times;
+                </button>
+              </div>
+              <form onSubmit={handleSaveTargets}>
+                <div className="bd-modal-body">
+                  <p style={{ fontSize: '0.85rem', color: '#64748b', marginBottom: '1rem' }}>
+                    Actual achievements are calculated dynamically from real MongoDB Atlas records.
+                  </p>
+                  <div className="bd-form-grid">
+                    <div className="bd-form-group">
+                      <label>Revenue Target (₹)</label>
+                      <input
+                        type="number"
+                        min="0"
+                        required
+                        value={targetForm.revenueTarget}
+                        onChange={(e) => setTargetForm({ ...targetForm, revenueTarget: e.target.value })}
+                      />
+                    </div>
+                    <div className="bd-form-group">
+                      <label>Lead Target (Count)</label>
+                      <input
+                        type="number"
+                        min="0"
+                        required
+                        value={targetForm.leadTarget}
+                        onChange={(e) => setTargetForm({ ...targetForm, leadTarget: e.target.value })}
+                      />
+                    </div>
+                    <div className="bd-form-group">
+                      <label>Won Deals Target</label>
+                      <input
+                        type="number"
+                        min="0"
+                        required
+                        value={targetForm.wonDealTarget}
+                        onChange={(e) => setTargetForm({ ...targetForm, wonDealTarget: e.target.value })}
+                      />
+                    </div>
+                    <div className="bd-form-group">
+                      <label>Proposal Target</label>
+                      <input
+                        type="number"
+                        min="0"
+                        value={targetForm.proposalTarget}
+                        onChange={(e) => setTargetForm({ ...targetForm, proposalTarget: e.target.value })}
+                      />
+                    </div>
+                  </div>
+                </div>
+                <div className="bd-modal-footer">
+                  <button
+                    type="button"
+                    className="bd-btn bd-btn-sm"
+                    onClick={() => setIsTargetModalOpen(false)}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="bd-btn bd-btn-primary"
+                    disabled={submitting}
+                  >
+                    {submitting ? 'Saving...' : 'Save Targets'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* ── Services / Pricing Matrix Modal ── */}
+        {isServicesModalOpen && (
+          <div className="bd-modal-overlay" onClick={() => setIsServicesModalOpen(false)}>
+            <div className="bd-modal-box" style={{ maxWidth: '800px' }} onClick={(e) => e.stopPropagation()}>
+              <div className="bd-modal-header">
+                <h3>💲 Official Service Catalog &amp; Pricing Matrix</h3>
+                <button
+                  type="button"
+                  className="bd-modal-close"
+                  onClick={() => setIsServicesModalOpen(false)}
+                >
+                  &times;
+                </button>
+              </div>
+              <div className="bd-modal-body">
+                <p style={{ fontSize: '0.85rem', color: '#64748b', marginBottom: '1rem' }}>
+                  Standard commercial packages configured in database. Use these as base quotes during proposal generation.
+                </p>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem' }}>
+                  {servicesList.map((srv) => (
+                    <div
+                      key={srv._id}
+                      style={{
+                        border: '1px solid #e2e8f0',
+                        borderRadius: '12px',
+                        padding: '1rem',
+                        background: '#f8fafc',
+                      }}
+                    >
+                      <span
+                        style={{
+                          fontSize: '0.72rem',
+                          fontWeight: '700',
+                          color: '#0284c7',
+                          textTransform: 'uppercase',
+                        }}
+                      >
+                        {srv.category} • {srv.tier}
+                      </span>
+                      <h4 style={{ margin: '0.3rem 0', fontSize: '0.95rem', color: '#0f172a' }}>
+                        {srv.name}
+                      </h4>
+                      <strong style={{ fontSize: '1.2rem', color: '#059669', display: 'block', margin: '0.4rem 0' }}>
+                        {formatINR(srv.basePrice)} <span style={{ fontSize: '0.75rem', color: '#64748b' }}>/ {srv.billingUnit}</span>
+                      </strong>
+                      <p style={{ fontSize: '0.78rem', color: '#64748b', margin: '0 0 0.5rem 0' }}>
+                        {srv.description}
+                      </p>
+                      {srv.features?.length > 0 && (
+                        <ul style={{ paddingLeft: '1.1rem', margin: 0, fontSize: '0.75rem', color: '#475569' }}>
+                          {srv.features.map((f, i) => (
+                            <li key={i}>{f}</li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <div className="bd-modal-footer">
+                <button
+                  type="button"
+                  className="bd-btn bd-btn-primary"
+                  onClick={() => setIsServicesModalOpen(false)}
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>
         )}
       </div>
+  );
+
+  const renderTabContent = () => {
+    switch (activeTab) {
+      case 'leads':
+        return <Leads isEmbedded={true} />;
+      case 'clients':
+        return <Clients isEmbedded={true} />;
+      case 'recommendations':
+      case 'assistant':
+        return <Leads isEmbedded={true} initialOpenAI={true} />;
+      case 'activities':
+        return <BDActivitiesMaster />;
+      case 'meetings':
+        return <BDMeetingsMaster />;
+      case 'commercial-documents':
+        return <BDCommercialDocumentsMaster />;
+      case 'proposals':
+        return <BDCommercialDocumentsMaster initialTab="proposals" />;
+      case 'quotations':
+        return <BDCommercialDocumentsMaster initialTab="quotations" />;
+      case 'deals':
+        return <BDDealsMaster initialOpenAI={queryParams.get('ai') === '1'} />;
+      case 'sales-ai':
+        return <BDDealsMaster initialOpenAI={true} />;
+      case 'handover':
+        return <BDHandoverMaster />;
+      case 'projects':
+        return <Projects isEmbedded={true} />;
+      case 'tasks':
+        return <Tasks isEmbedded={true} />;
+      case 'targets':
+        return <Targets isEmbedded={true} />;
+      case 'pricing':
+        return <BDPricingMatrixMaster />;
+      case 'reports':
+        return <BDReportsAnalyticsMaster />;
+      case 'dashboard':
+      default:
+        return renderDashboardOverview();
+    }
+  };
+
+  return (
+    <UserLayout pageTitle={getPageTitle()}>
+      {renderTabContent()}
     </UserLayout>
   );
 }

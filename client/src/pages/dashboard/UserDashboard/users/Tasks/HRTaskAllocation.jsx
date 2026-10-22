@@ -108,11 +108,14 @@ export default function HRTaskAllocation() {
     setCurrentPage(1);
   }, [search, deptFilter, projectFilter, assigneeFilter, statusFilter, priorityFilter]);
 
-  // Real KPIs
+  // Real KPIs directly from MongoDB tasks collection
   const totalTasks = tasks.length;
-  const pendingTasks = tasks.filter((t) => t.status === 'Pending').length;
   const inProgressTasks = tasks.filter((t) => t.status === 'In Progress').length;
+  const pendingTasks = tasks.filter((t) => t.status === 'Pending').length;
   const completedTasks = tasks.filter((t) => t.status === 'Completed').length;
+  const overdueTasks = tasks.filter(
+    (t) => t.status === 'Overdue' || (t.dueDate && new Date(t.dueDate) < new Date() && t.status !== 'Completed')
+  ).length;
 
   // Filtered tasks
   const filteredTasks = useMemo(() => {
@@ -313,19 +316,6 @@ export default function HRTaskAllocation() {
           </div>
 
           <div className="hr-task-kpi-card">
-            <div className="hr-task-kpi-icon" style={{ background: '#fffbeb', color: '#b45309', border: '1px solid #fde68a' }}>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <circle cx="12" cy="12" r="10" />
-                <polyline points="12 6 12 12 16 14" />
-              </svg>
-            </div>
-            <div className="hr-task-kpi-info">
-              <span className="hr-task-kpi-label">Pending</span>
-              <span className="hr-task-kpi-val" style={{ color: '#b45309' }}>{pendingTasks}</span>
-            </div>
-          </div>
-
-          <div className="hr-task-kpi-card">
             <div className="hr-task-kpi-icon" style={{ background: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe' }}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <line x1="12" y1="2" x2="12" y2="6" />
@@ -343,6 +333,19 @@ export default function HRTaskAllocation() {
           </div>
 
           <div className="hr-task-kpi-card">
+            <div className="hr-task-kpi-icon" style={{ background: '#fffbeb', color: '#b45309', border: '1px solid #fde68a' }}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <circle cx="12" cy="12" r="10" />
+                <polyline points="12 6 12 12 16 14" />
+              </svg>
+            </div>
+            <div className="hr-task-kpi-info">
+              <span className="hr-task-kpi-label">Pending</span>
+              <span className="hr-task-kpi-val" style={{ color: '#b45309' }}>{pendingTasks}</span>
+            </div>
+          </div>
+
+          <div className="hr-task-kpi-card">
             <div className="hr-task-kpi-icon" style={{ background: '#ecfdf5', color: '#047857', border: '1px solid #a7f3d0' }}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
@@ -352,6 +355,20 @@ export default function HRTaskAllocation() {
             <div className="hr-task-kpi-info">
               <span className="hr-task-kpi-label">Completed</span>
               <span className="hr-task-kpi-val" style={{ color: '#047857' }}>{completedTasks}</span>
+            </div>
+          </div>
+
+          <div className="hr-task-kpi-card">
+            <div className="hr-task-kpi-icon" style={{ background: '#fef2f2', color: '#b91c1c', border: '1px solid #fecaca' }}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <circle cx="12" cy="12" r="10" />
+                <line x1="12" y1="8" x2="12" y2="12" />
+                <line x1="12" y1="16" x2="12.01" y2="16" />
+              </svg>
+            </div>
+            <div className="hr-task-kpi-info">
+              <span className="hr-task-kpi-label">Overdue</span>
+              <span className="hr-task-kpi-val" style={{ color: '#b91c1c' }}>{overdueTasks}</span>
             </div>
           </div>
         </div>

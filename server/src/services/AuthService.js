@@ -4,7 +4,8 @@ import Admin from '../models/Admin.js';
 import SuperAdmin from '../models/SuperAdmin.js';
 import User from '../models/User.js';
 import Department from '../models/Department.js';
-import { createUnauthorizedError, createValidationError } from '../utils/apiError.js';
+import { createUnauthorizedError, createValidationError, createServiceUnavailableError } from '../utils/apiError.js';
+import { isDbConnected } from '../config/database.js';
 
 const accountModels = { employee: User, admin: Admin, super_admin: SuperAdmin };
 
@@ -63,9 +64,15 @@ export class AuthService {
     // Normalize email before lookup to match registration behavior
     const normalizedEmail = String(email || '').trim().toLowerCase();
 
+    // Verify database connectivity before querying to prevent buffering timeout
+    if (!isDbConnected()) {
+      throw createServiceUnavailableError('Database connection is not available. Please verify MongoDB Atlas connectivity.');
+    }
+
     // Find user and include password (normally excluded)
     const Model = this.getModel(role);
     const user = await Model.findOne({ email: normalizedEmail }).select('+password');
+
 
     if (!user) {
       throw createUnauthorizedError('Invalid credentials');

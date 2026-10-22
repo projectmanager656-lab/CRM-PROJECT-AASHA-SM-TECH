@@ -28,6 +28,30 @@ const expenseSchema = new mongoose.Schema(
       required: [true, 'Amount is required'],
       min: [0, 'Amount cannot be negative'],
     },
+    tax: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    total: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    paidAmount: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    balance: {
+      type: Number,
+      default: 0,
+    },
+    dueDate: {
+      type: Date,
+      default: null,
+      index: true,
+    },
     currency: {
       type: String,
       default: 'INR',
@@ -44,9 +68,27 @@ const expenseSchema = new mongoose.Schema(
     },
     paymentStatus: {
       type: String,
-      enum: ['Pending', 'Approved', 'Rejected', 'Paid'],
+      enum: ['Draft', 'Pending', 'Approved', 'Partially Paid', 'Paid', 'Rejected', 'Overdue'],
       default: 'Pending',
       index: true,
+    },
+    isReconciled: {
+      type: Boolean,
+      default: false,
+      index: true,
+    },
+    reconciledAt: {
+      type: Date,
+      default: null,
+    },
+    reconciledBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+    },
+    reconciliationNotes: {
+      type: String,
+      default: '',
     },
     vendor: {
       type: mongoose.Schema.Types.ObjectId,
@@ -141,6 +183,22 @@ const expenseSchema = new mongoose.Schema(
     timestamps: true,
   }
 );
+
+expenseSchema.pre('save', function (next) {
+  const base = Number(this.amount) || 0;
+  const taxVal = Number(this.tax) || 0;
+  this.total = Math.round((base + taxVal) * 100) / 100;
+  const paid = Number(this.paidAmount) || 0;
+  this.balance = Math.max(0, Math.round((this.total - paid) * 100) / 100);
+
+  if (this.balance === 0 && paid > 0) {
+    this.paymentStatus = 'Paid';
+    if (!this.paidAt) this.paidAt = new Date();
+  } else if (paid > 0 && this.balance > 0) {
+    this.paymentStatus = 'Partially Paid';
+  }
+  next();
+});
 
 expenseSchema.index({ expenseDate: -1 });
 expenseSchema.index({ department: 1, paymentStatus: 1 });

@@ -326,7 +326,7 @@ export default function HRAccessManagement({ embedded = false, initialSearch = '
           <div className="acc-kpi-card blue">
             <span className="acc-kpi-label">Total Workforce</span>
             <strong className="acc-kpi-value">{summary.totalEmployees}</strong>
-            <span className="acc-kpi-subtext">Registered in Atlas</span>
+            <span className="acc-kpi-subtext">{summary.totalAccounts ? `${summary.totalAccounts} Accounts (${summary.totalEmployees} Employees)` : 'Active Employees in Atlas'}</span>
           </div>
           <div className="acc-kpi-card green">
             <span className="acc-kpi-label">Active Access</span>

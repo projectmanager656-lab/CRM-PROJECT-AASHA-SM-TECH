@@ -946,4 +946,68 @@
   text-overflow: ellipsis;
   letter-spacing: -0.01em;
   font-size: 14.5px;
+}
+
+/* ============================================================
+   FINANCE SIDEBAR FOOTER ANCHOR BADGE
+   Fills vertical baseline naturally with active system status
+   ============================================================ */
+.finance-sidebar-footer {
+  margin-top: auto;
+  padding: 10px 12px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  margin-top: 8px;
+}
+
+.fin-sidebar-footer-badge {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+}
+
+.fin-sidebar-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #10B981;
+  box-shadow: 0 0 8px rgba(16, 185, 129, 0.7);
+  flex-shrink: 0;
+  animation: pulse-fin-dot 2.5s infinite ease-in-out;
+}
+
+@keyframes pulse-fin-dot {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.55;
+    transform: scale(0.92);
+  }
+}
+
+.fin-sidebar-footer-info {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+
+.fin-sidebar-company-tag {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  color: #F8FAFC;
+  text-transform: uppercase;
+}
+
+.fin-sidebar-edition {
+  font-size: 10.5px;
+  color: #64748B;
+  font-weight: 500;
 }

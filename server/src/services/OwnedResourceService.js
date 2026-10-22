@@ -11,7 +11,7 @@ export class OwnedResourceService {
   }
 
   isPrivileged(user) {
-    return ['admin', 'super_admin'].includes(user?.role) || user?.department === 'HR';
+    return ['admin', 'super_admin'].includes(user?.role) || String(user?.department || '').toUpperCase() === 'HR';
   }
 
   scope(user) {

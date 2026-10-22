@@ -128,6 +128,7 @@ export default function HRProjectAllocation() {
   const kpis = useMemo(() => {
     const total = projects.length;
     const active = projects.filter((p) => p.status === 'Active').length;
+    const planning = projects.filter((p) => p.status === 'Planning').length;
     const completed = projects.filter((p) => p.status === 'Completed').length;
 
     // Unique allocated team members across all projects
@@ -146,6 +147,7 @@ export default function HRProjectAllocation() {
     return {
       total,
       active,
+      planning,
       completed,
       allocatedMembers: allocatedUserIds.size,
     };
@@ -478,8 +480,20 @@ export default function HRProjectAllocation() {
               </svg>
             </div>
             <div className="hr-proj-kpi-info">
-              <span className="hr-proj-kpi-label">Active Projects</span>
+              <span className="hr-proj-kpi-label">Active / In Progress</span>
               <span className="hr-proj-kpi-val">{kpis.active}</span>
+            </div>
+          </div>
+
+          <div className="hr-proj-kpi-card">
+            <div className="hr-proj-kpi-icon" style={{ background: '#fef3c7', color: '#d97706' }}>
+              <svg fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+              </svg>
+            </div>
+            <div className="hr-proj-kpi-info">
+              <span className="hr-proj-kpi-label">Planning</span>
+              <span className="hr-proj-kpi-val">{kpis.planning}</span>
             </div>
           </div>
 

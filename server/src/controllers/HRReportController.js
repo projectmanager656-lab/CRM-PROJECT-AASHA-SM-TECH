@@ -9,38 +9,25 @@ import Candidate from '../models/Candidate.js';
 import Asset from '../models/Asset.js';
 import Document from '../models/Document.js';
 import Resignation from '../models/Resignation.js';
+import Task from '../models/Task.js';
+import Project from '../models/Project.js';
 import { successResponse } from '../utils/apiResponse.js';
 import { createNotFoundError } from '../utils/apiError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import HRMetricsService from '../services/HRMetricsService.js';
 
 export const HRReportController = {
   // 1. Consolidated Executive Overview Analytics
-  overview: asyncHandler(async (req, res) => {
-    const todayStr = new Date().toISOString().slice(0, 10);
-    const thirtyDaysAgo = new Date();
-    thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
-
-    const [
-      allUsers,
-      departments,
-      attendances,
-      leaveRequests,
-      payrolls,
-      performanceReviews,
-      jobs,
-      candidates,
-      assets,
-    ] = await Promise.all([
-      User.find({ role: 'employee' }).lean(),
-      Department.find().lean(),
-      Attendance.find().populate('user', 'firstName lastName email department').lean(),
-      LeaveRequest.find().populate('user', 'firstName lastName email department').lean(),
-      Payroll.find().populate('user', 'firstName lastName email department').lean(),
-      PerformanceReview.find().populate('user', 'firstName lastName email department').lean(),
-      JobRequisition.find().lean(),
-      Candidate.find().lean(),
-      Asset.find().populate('assignedTo', 'firstName lastName email department').lean(),
-    ]);
+  overview: asyncHandler(async (_req, res) => {
+    const overview = await HRMetricsService.getConsolidatedOverview();
+    return res.json(
+      successResponse(
+        overview,
+        'Executive HR Analytics Overview retrieved successfully'
+      )
+    );
+  }),
+  _legacyOverview: asyncHandler(async (req, res) => {
 
     // Employee Metrics
     const totalEmployees = allUsers.length;
@@ -176,6 +163,79 @@ export const HRReportController = {
       else if (a.status === 'Lost' || a.status === 'Damaged') lostDamagedAssetsCount += 1;
     });
 
+    // Task Metrics
+    const totalTasksCount = tasks.length;
+    let completedTasksCount = 0;
+    let inProgressTasksCount = 0;
+    let pendingTasksCount = 0;
+    let overdueTasksCount = 0;
+    const taskPriorityCounts = { Low: 0, Medium: 0, High: 0, Urgent: 0 };
+    const taskDeptCounts = {};
+
+    const now = new Date();
+    tasks.forEach((t) => {
+      const st = t.status || 'Pending';
+      if (st === 'Completed') completedTasksCount += 1;
+      else if (st === 'In Progress') inProgressTasksCount += 1;
+      else pendingTasksCount += 1;
+
+      if (st === 'Overdue' || (t.dueDate && new Date(t.dueDate) < now && st !== 'Completed')) {
+        overdueTasksCount += 1;
+      }
+
+      const prio = t.priority || 'Medium';
+      if (taskPriorityCounts[prio] !== undefined) taskPriorityCounts[prio] += 1;
+
+      const dept = t.department || 'General';
+      taskDeptCounts[dept] = (taskDeptCounts[dept] || 0) + 1;
+    });
+
+    const taskCompletionRatePercent = totalTasksCount > 0 ? Math.round((completedTasksCount / totalTasksCount) * 100) : 0;
+
+    // Project Metrics
+    const totalProjectsCount = projects.length;
+    let activeProjectsCount = 0;
+    let completedProjectsCount = 0;
+    let planningProjectsCount = 0;
+    let onHoldProjectsCount = 0;
+    const projectCategoryCounts = { Tech: 0, 'Non-Tech': 0 };
+    const projectDeptCounts = {};
+    const allocatedMemberIds = new Set();
+    let totalProgressSum = 0;
+
+    projects.forEach((p) => {
+      const st = p.status || 'Planning';
+      if (st === 'Active') activeProjectsCount += 1;
+      else if (st === 'Completed') completedProjectsCount += 1;
+      else if (st === 'On Hold') onHoldProjectsCount += 1;
+      else planningProjectsCount += 1;
+
+      const cat = p.category || 'Tech';
+      if (projectCategoryCounts[cat] !== undefined) projectCategoryCounts[cat] += 1;
+
+      const dept = p.department || 'General';
+      projectDeptCounts[dept] = (projectDeptCounts[dept] || 0) + 1;
+
+      if (p.owner) allocatedMemberIds.add(String(p.owner._id || p.owner));
+      if (Array.isArray(p.sharedWith)) {
+        p.sharedWith.forEach((m) => {
+          if (m) allocatedMemberIds.add(String(m._id || m));
+        });
+      }
+
+      const projTasks = tasks.filter((t) => String(t.projectId?._id || t.projectId || '') === String(p._id));
+      let pProgress = 0;
+      if (projTasks.length > 0) {
+        const done = projTasks.filter((t) => t.status === 'Completed').length;
+        pProgress = Math.round((done / projTasks.length) * 100);
+      } else {
+        pProgress = st === 'Completed' ? 100 : st === 'Active' ? 50 : 0;
+      }
+      totalProgressSum += pProgress;
+    });
+
+    const projectAverageProgressPercent = totalProjectsCount > 0 ? Math.round(totalProgressSum / totalProjectsCount) : 0;
+
     res.json(
       successResponse(
         {
@@ -226,6 +286,27 @@ export const HRReportController = {
             lostDamaged: lostDamagedAssetsCount,
             totalValuation: totalAssetValuation,
           },
+          taskMetrics: {
+            total: totalTasksCount,
+            completed: completedTasksCount,
+            inProgress: inProgressTasksCount,
+            pending: pendingTasksCount,
+            overdue: overdueTasksCount,
+            completionRatePercent: taskCompletionRatePercent,
+            priorityCounts: taskPriorityCounts,
+            departmentCounts: taskDeptCounts,
+          },
+          projectMetrics: {
+            total: totalProjectsCount,
+            active: activeProjectsCount,
+            completed: completedProjectsCount,
+            planning: planningProjectsCount,
+            onHold: onHoldProjectsCount,
+            allocatedMembersCount: allocatedMemberIds.size,
+            averageProgressPercent: projectAverageProgressPercent,
+            departmentCounts: projectDeptCounts,
+            categoryCounts: projectCategoryCounts,
+          },
         },
         'Executive HR Analytics Overview retrieved successfully'
       )
@@ -275,7 +356,7 @@ export const HRReportController = {
     // Specific Department Deep-Dive
     const deptName = String(department).trim();
 
-    const [deptDoc, staff, attendances, leaveRequests, payrolls, reviews, assets, jobs] = await Promise.all([
+    const [deptDoc, staff, attendances, leaveRequests, payrolls, reviews, assets, jobs, deptTasks, deptProjects] = await Promise.all([
       Department.findOne({ name: { $regex: new RegExp(`^${deptName}$`, 'i') } }).populate('manager', 'firstName lastName email designation').lean(),
       User.find({
         role: 'employee',
@@ -290,9 +371,43 @@ export const HRReportController = {
       PerformanceReview.find().populate('user', 'firstName lastName email department').lean(),
       Asset.find({ department: { $regex: new RegExp(`^${deptName}$`, 'i') } }).populate('assignedTo', 'firstName lastName email').lean(),
       JobRequisition.find({ department: { $regex: new RegExp(`^${deptName}$`, 'i') } }).lean(),
+      Task.find({
+        $or: [
+          { department: { $regex: new RegExp(`^${deptName}$`, 'i') } },
+        ],
+      }).populate('assignedTo', 'firstName lastName email').lean(),
+      Project.find({
+        $or: [
+          { department: { $regex: new RegExp(`^${deptName}$`, 'i') } },
+        ],
+      }).populate('owner', 'firstName lastName email').populate('clientId', 'name company').lean(),
     ]);
 
     const staffIds = new Set(staff.map((s) => String(s._id)));
+
+    // Department Tasks & Projects (include any assigned to department staff as well)
+    const allDeptTasks = await Task.find({
+      $or: [
+        { department: { $regex: new RegExp(`^${deptName}$`, 'i') } },
+        { assignedTo: { $in: Array.from(staffIds) } },
+      ],
+    }).populate('assignedTo', 'firstName lastName email').lean();
+
+    const allDeptProjects = await Project.find({
+      $or: [
+        { department: { $regex: new RegExp(`^${deptName}$`, 'i') } },
+        { owner: { $in: Array.from(staffIds) } },
+        { sharedWith: { $in: Array.from(staffIds) } },
+      ],
+    }).populate('owner', 'firstName lastName email').populate('clientId', 'name company').lean();
+
+    const deptCompletedTasks = allDeptTasks.filter((t) => t.status === 'Completed').length;
+    const deptPendingTasks = allDeptTasks.filter((t) => t.status === 'Pending').length;
+    const deptInProgressTasks = allDeptTasks.filter((t) => t.status === 'In Progress').length;
+    const deptTaskCompletionRate = allDeptTasks.length > 0 ? Math.round((deptCompletedTasks / allDeptTasks.length) * 100) : 0;
+
+    const deptActiveProjects = allDeptProjects.filter((p) => p.status === 'Active').length;
+    const deptCompletedProjects = allDeptProjects.filter((p) => p.status === 'Completed').length;
 
     // Department Attendance
     const deptAttendances = attendances.filter((a) => staffIds.has(String(a.user?._id || a.user)));
@@ -368,6 +483,20 @@ export const HRReportController = {
             pending: pendingLeaves,
             approved: approvedLeaves,
           },
+          tasksSummary: {
+            total: allDeptTasks.length,
+            completed: deptCompletedTasks,
+            inProgress: deptInProgressTasks,
+            pending: deptPendingTasks,
+            completionRatePercent: deptTaskCompletionRate,
+            recentTasks: allDeptTasks.slice(0, 5),
+          },
+          projectsSummary: {
+            total: allDeptProjects.length,
+            active: deptActiveProjects,
+            completed: deptCompletedProjects,
+            recentProjects: allDeptProjects.slice(0, 5),
+          },
           employeeRoster,
         },
         `Department analytics for ${deptName} retrieved`
@@ -379,7 +508,7 @@ export const HRReportController = {
   employee360: asyncHandler(async (req, res) => {
     const { userId } = req.params;
 
-    const [user, attendances, leaves, payrolls, reviews, documents, assets, resignations] = await Promise.all([
+    const [user, attendances, leaves, payrolls, reviews, documents, assets, resignations, tasks, projects] = await Promise.all([
       User.findById(userId).lean(),
       Attendance.find({ user: userId }).sort({ date: -1 }).lean(),
       LeaveRequest.find({ user: userId }).sort({ createdAt: -1 }).lean(),
@@ -388,11 +517,38 @@ export const HRReportController = {
       Document.find({ user: userId }).sort({ createdAt: -1 }).lean(),
       Asset.find({ assignedTo: userId }).lean(),
       Resignation.find({ user: userId }).sort({ createdAt: -1 }).lean(),
+      Task.find({
+        $or: [
+          { assignedTo: userId },
+          { createdBy: userId },
+        ],
+      }).populate('projectId', 'name status').lean(),
+      Project.find({
+        $or: [
+          { owner: userId },
+          { sharedWith: userId },
+        ],
+      }).populate('clientId', 'name company').lean(),
     ]);
 
     if (!user) {
       throw createNotFoundError('Employee record not found');
     }
+
+    // Tasks & Projects Stats
+    const userTasks = tasks || [];
+    const assignedTasks = userTasks.filter((t) =>
+      Array.isArray(t.assignedTo)
+        ? t.assignedTo.some((id) => String(id?._id || id) === String(userId))
+        : String(t.assignedTo?._id || t.assignedTo) === String(userId)
+    );
+    const completedTasksCount = assignedTasks.filter((t) => t.status === 'Completed').length;
+    const pendingTasksCount = assignedTasks.filter((t) => t.status === 'Pending').length;
+    const inProgressTasksCount = assignedTasks.filter((t) => t.status === 'In Progress').length;
+
+    const userProjects = projects || [];
+    const ownedProjects = userProjects.filter((p) => String(p.owner?._id || p.owner) === String(userId));
+    const activeProjectsCount = userProjects.filter((p) => p.status === 'Active').length;
 
     // Attendance stats
     const totalAttendanceDays = attendances.length;
@@ -498,6 +654,19 @@ export const HRReportController = {
             assignedCount: assets.length,
             totalValuation: totalAssetValuation,
             assignedAssets: assets,
+          },
+          tasksSummary: {
+            totalAssigned: assignedTasks.length,
+            completed: completedTasksCount,
+            inProgress: inProgressTasksCount,
+            pending: pendingTasksCount,
+            recentTasks: assignedTasks.slice(0, 6),
+          },
+          projectsSummary: {
+            totalInvolved: userProjects.length,
+            ownedCount: ownedProjects.length,
+            activeCount: activeProjectsCount,
+            projectsList: userProjects.slice(0, 6),
           },
           resignationStatus: resignations[0] || null,
         },

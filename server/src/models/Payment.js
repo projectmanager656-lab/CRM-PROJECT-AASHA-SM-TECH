@@ -48,6 +48,18 @@ const paymentSchema = new mongoose.Schema(
       default: null,
       index: true,
     },
+    salaryAdvance: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'SalaryAdvance',
+      default: null,
+      index: true,
+    },
+    extraSalary: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'ExtraSalary',
+      default: null,
+      index: true,
+    },
     client: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Client',
@@ -165,6 +177,54 @@ const paymentSchema = new mongoose.Schema(
       type: String,
       default: '',
       trim: true,
+    },
+    receiptNumber: {
+      type: String,
+      default: '',
+      trim: true,
+      index: true,
+    },
+    incomeCategory: {
+      type: String,
+      default: 'Client Payment',
+      trim: true,
+      index: true,
+    },
+    allocations: [
+      {
+        invoice: { type: mongoose.Schema.Types.ObjectId, ref: 'Invoice' },
+        invoiceNumber: { type: String, default: '' },
+        amount: { type: Number, required: true, min: 0 },
+      },
+    ],
+    allocatedAmount: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    unallocatedAmount: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    paymentProof: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    refund: {
+      isRefunded: { type: Boolean, default: false },
+      refundAmount: { type: Number, default: 0 },
+      refundDate: { type: Date, default: null },
+      refundReason: { type: String, default: '' },
+      refundReference: { type: String, default: '' },
+      refundedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    },
+    reversal: {
+      isReversed: { type: Boolean, default: false },
+      reversedAt: { type: Date, default: null },
+      reversalReason: { type: String, default: '' },
+      reversedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
     },
     recordedBy: {
       type: mongoose.Schema.Types.ObjectId,

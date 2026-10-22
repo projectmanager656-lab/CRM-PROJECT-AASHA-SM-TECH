@@ -8,7 +8,7 @@ import { createForbiddenError, createNotFoundError, createValidationError } from
 import { createdResponse, successResponse } from '../utils/apiResponse.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 
-const isHrOrAdmin = (user) => ['admin', 'super_admin'].includes(user?.role) || user?.department === 'HR';
+const isHrOrAdmin = (user) => ['admin', 'super_admin'].includes(user?.role) || ['HR', 'HUMAN RESOURCES'].includes(String(user?.department || '').toUpperCase());
 
 const actorName = (user) => {
   if (!user) return 'System / HR';
@@ -135,6 +135,7 @@ export const RecruitmentController = {
 
     const jobs = await JobRequisition.find(filter)
       .populate('createdBy', 'firstName lastName email')
+      .populate('hiringManager', 'firstName lastName email department designation')
       .sort({ createdAt: -1 })
       .lean();
 
@@ -174,6 +175,9 @@ export const RecruitmentController = {
       responsibilities,
       requirements,
       qualifications,
+      requiredSkills,
+      hiringManager,
+      hiringManagerName,
       status,
     } = req.body;
 
@@ -185,6 +189,13 @@ export const RecruitmentController = {
     while (await JobRequisition.exists({ jobId: uniqueJobId })) {
       uniqueJobId = generateJobId();
     }
+
+    const skillsArray = Array.isArray(requiredSkills)
+      ? requiredSkills
+      : String(requiredSkills || '')
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean);
 
     const job = await JobRequisition.create({
       jobId: uniqueJobId,
@@ -203,6 +214,9 @@ export const RecruitmentController = {
       responsibilities: responsibilities || '',
       requirements: requirements || '',
       qualifications: qualifications || '',
+      requiredSkills: skillsArray,
+      hiringManager: hiringManager || null,
+      hiringManagerName: hiringManagerName || '',
       status: status || 'Open',
       createdBy: req.user.userId,
     });
@@ -213,6 +227,7 @@ export const RecruitmentController = {
   getJob: asyncHandler(async (req, res) => {
     const job = await JobRequisition.findById(req.params.id)
       .populate('createdBy', 'firstName lastName email')
+      .populate('hiringManager', 'firstName lastName email department designation')
       .lean();
     if (!job) throw createNotFoundError('Job requisition not found');
 
@@ -227,7 +242,17 @@ export const RecruitmentController = {
   updateJob: asyncHandler(async (req, res) => {
     if (!isHrOrAdmin(req.user)) throw createForbiddenError('Access denied');
 
-    const job = await JobRequisition.findByIdAndUpdate(req.params.id, req.body, {
+    const updatePayload = { ...req.body };
+    if (updatePayload.requiredSkills !== undefined) {
+      updatePayload.requiredSkills = Array.isArray(updatePayload.requiredSkills)
+        ? updatePayload.requiredSkills
+        : String(updatePayload.requiredSkills || '')
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean);
+    }
+
+    const job = await JobRequisition.findByIdAndUpdate(req.params.id, updatePayload, {
       new: true,
       runValidators: true,
     });

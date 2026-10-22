@@ -58,7 +58,8 @@ export const AccessManagementController = {
 
   // 1. Dynamic Summary Metrics
   getSummary: asyncHandler(async (_req, res) => {
-    const [totalEmployees, activeAccess, restrictedAccess, revokedAccess, totalAudits] = await Promise.all([
+    const [totalEmployees, totalAccounts, activeAccess, restrictedAccess, revokedAccess, totalAudits] = await Promise.all([
+      User.countDocuments({ role: 'employee' }),
       User.countDocuments(),
       User.countDocuments({ accessStatus: 'Active' }),
       User.countDocuments({ accessStatus: 'Restricted' }),
@@ -70,6 +71,7 @@ export const AccessManagementController = {
       successResponse(
         {
           totalEmployees,
+          totalAccounts,
           activeAccess,
           restrictedAccess,
           revokedAccess,

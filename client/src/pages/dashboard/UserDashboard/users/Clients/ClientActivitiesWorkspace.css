@@ -1,0 +1,983 @@
+/* ==========================================================================
+   CLIENT ACTIVITIES WORKSPACE STYLES
+   Enterprise Activity Management Workspace for ASHA SM Technologies CRM
+   (Clean Corporate UI: Proper Text Buttons, No Emojis)
+   ========================================================================== */
+
+.caw-container {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  width: 100%;
+  animation: cawFadeIn 0.2s ease-out;
+  box-sizing: border-box;
+}
+
+@keyframes cawFadeIn {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* ── Top Header Bar ── */
+.caw-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 1rem;
+  background: #ffffff;
+  padding: 1.15rem 1.4rem;
+  border-radius: 12px;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+}
+
+.caw-header-title h3 {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.caw-header-title p {
+  margin: 0.25rem 0 0 0;
+  font-size: 0.825rem;
+  color: #64748b;
+}
+
+.caw-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+}
+
+/* View Mode Switcher */
+.caw-view-toggle {
+  display: inline-flex;
+  background: #f1f5f9;
+  padding: 3px;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+}
+
+.caw-view-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.4rem 0.85rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #475569;
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.caw-view-btn:hover {
+  color: #0f172a;
+}
+
+.caw-view-btn.active {
+  background: #ffffff;
+  color: #2563eb;
+  font-weight: 700;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+
+/* Header Buttons */
+.caw-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.48rem 1rem;
+  border-radius: 8px;
+  font-size: 0.825rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  border: 1px solid transparent;
+  white-space: nowrap;
+}
+
+.caw-btn-primary {
+  background: #2563eb;
+  color: #ffffff;
+  border-color: #2563eb;
+  box-shadow: 0 1px 2px rgba(37, 99, 235, 0.2);
+}
+
+.caw-btn-primary:hover {
+  background: #1d4ed8;
+  border-color: #1d4ed8;
+  transform: translateY(-1px);
+  box-shadow: 0 2px 4px rgba(37, 99, 235, 0.3);
+}
+
+.caw-btn-secondary {
+  background: #ffffff;
+  color: #334155;
+  border: 1px solid #cbd5e1;
+}
+
+.caw-btn-secondary:hover {
+  background: #f8fafc;
+  border-color: #94a3b8;
+  color: #0f172a;
+}
+
+/* ── Summary KPI Cards (Executive Accent Strip Layout) ── */
+.caw-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 1rem;
+}
+
+.caw-summary-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 11px;
+  padding: 1.1rem 1.25rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  cursor: pointer;
+  transition: all 0.18s ease;
+  position: relative;
+  overflow: hidden;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.03);
+}
+
+.caw-summary-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+}
+
+.caw-card-total::before { background: #2563eb; }
+.caw-card-today::before { background: #16a34a; }
+.caw-card-upcoming::before { background: #9333ea; }
+.caw-card-overdue::before { background: #dc2626; }
+.caw-card-completed::before { background: #0d9488; }
+
+.caw-summary-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 10px rgba(15, 23, 42, 0.07);
+}
+
+.caw-summary-card.active {
+  border-color: #2563eb;
+  background: #f8faff;
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.25);
+}
+
+.caw-summary-info {
+  display: flex;
+  flex-direction: column;
+}
+
+.caw-summary-label {
+  font-size: 0.775rem;
+  font-weight: 700;
+  color: #64748b;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.caw-summary-value {
+  font-size: 1.65rem;
+  font-weight: 800;
+  color: #0f172a;
+  line-height: 1.2;
+  margin-top: 0.35rem;
+}
+
+.caw-summary-badge {
+  font-size: 0.725rem;
+  color: #94a3b8;
+  margin-top: 0.25rem;
+  font-weight: 500;
+}
+
+/* ── Filter & Search Toolbar ── */
+.caw-toolbar {
+  background: #ffffff;
+  padding: 0.9rem 1.15rem;
+  border-radius: 11px;
+  border: 1px solid #e2e8f0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.85rem;
+  flex-wrap: wrap;
+}
+
+.caw-search-box {
+  flex: 1;
+  min-width: 220px;
+  max-width: 380px;
+}
+
+.caw-search-box input {
+  width: 100%;
+  padding: 0.5rem 0.9rem;
+  font-size: 0.825rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #0f172a;
+  outline: none;
+  transition: border-color 0.15s;
+  box-sizing: border-box;
+}
+
+.caw-search-box input:focus {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+}
+
+.caw-filters-group {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.caw-select {
+  padding: 0.48rem 0.75rem;
+  font-size: 0.8rem;
+  font-weight: 500;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #334155;
+  outline: none;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.caw-select:focus {
+  border-color: #2563eb;
+}
+
+.caw-btn-reset-filters {
+  background: none;
+  border: none;
+  color: #64748b;
+  font-size: 0.775rem;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 0.4rem 0.6rem;
+  text-decoration: underline;
+}
+
+.caw-btn-reset-filters:hover {
+  color: #dc2626;
+}
+
+/* ── Activity Table ── */
+.caw-table-container {
+  background: #ffffff;
+  border-radius: 12px;
+  border: 1px solid #e2e8f0;
+  overflow: hidden;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+}
+
+.caw-table-scroll {
+  overflow-x: auto;
+  width: 100%;
+}
+
+.caw-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 0.825rem;
+}
+
+.caw-table thead th {
+  background: #f8fafc;
+  color: #475569;
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  padding: 0.8rem 1rem;
+  border-bottom: 1px solid #e2e8f0;
+  white-space: nowrap;
+}
+
+.caw-table tbody tr {
+  border-bottom: 1px solid #f1f5f9;
+  transition: background 0.12s ease;
+}
+
+.caw-table tbody tr:hover {
+  background: #f8faff;
+}
+
+.caw-table tbody td {
+  padding: 0.85rem 1rem;
+  vertical-align: middle;
+  color: #334155;
+}
+
+/* Badges */
+.caw-type-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.22rem 0.55rem;
+  border-radius: 6px;
+  font-size: 0.725rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.caw-type-call { background: #eff6ff; color: #1d4ed8; }
+.caw-type-meeting { background: #faf5ff; color: #7e22ce; }
+.caw-type-email { background: #f0fdf4; color: #15803d; }
+.caw-type-followup { background: #fff7ed; color: #c2410c; }
+.caw-type-visit { background: #fdf2f8; color: #be185d; }
+.caw-type-note { background: #f1f5f9; color: #475569; }
+.caw-type-payment { background: #fef2f2; color: #b91c1c; }
+.caw-type-contract { background: #ecfdf5; color: #047857; }
+.caw-type-default { background: #f8fafc; color: #64748b; }
+
+.caw-priority-badge {
+  display: inline-block;
+  padding: 0.18rem 0.5rem;
+  border-radius: 5px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.caw-priority-urgent { background: #fee2e2; color: #991b1b; }
+.caw-priority-high { background: #ffedd5; color: #9a3412; }
+.caw-priority-medium { background: #fef9c3; color: #854d0e; }
+.caw-priority-low { background: #f1f5f9; color: #475569; }
+
+.caw-status-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.2rem 0.55rem;
+  border-radius: 12px;
+  font-size: 0.725rem;
+  font-weight: 600;
+}
+
+.caw-status-scheduled { background: #e0f2fe; color: #0369a1; }
+.caw-status-completed { background: #dcfce7; color: #15803d; }
+.caw-status-rescheduled { background: #fef3c7; color: #b45309; }
+.caw-status-cancelled { background: #f1f5f9; color: #64748b; text-decoration: line-through; }
+.caw-status-in-progress { background: #ede9fe; color: #6d28d9; }
+.caw-status-attempted { background: #fee2e2; color: #b91c1c; }
+
+.caw-overdue-tag {
+  display: inline-block;
+  background: #fee2e2;
+  color: #b91c1c;
+  font-size: 0.65rem;
+  font-weight: 700;
+  padding: 0.1rem 0.35rem;
+  border-radius: 4px;
+  text-transform: uppercase;
+  margin-right: 0.35rem;
+}
+
+.caw-date-overdue {
+  color: #dc2626 !important;
+  font-weight: 700 !important;
+}
+
+/* ── PROPER ROW ACTION BUTTONS (NO EMOJIS, DISTINCT ENTERPRISE STYLING) ── */
+.caw-actions-cell {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: nowrap;
+  position: relative;
+}
+
+.caw-btn-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.28rem;
+  padding: 0.34rem 0.65rem;
+  border-radius: 6px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: all 0.15s ease-in-out;
+  white-space: nowrap;
+  border: 1px solid transparent;
+  outline: none;
+  line-height: 1.2;
+  user-select: none;
+}
+
+.caw-btn-action svg {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+}
+
+.caw-btn-action:active {
+  transform: scale(0.96);
+}
+
+/* Manage Client Action Button (Single Prominent Enterprise Action) */
+.caw-btn-manage {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  padding: 0.36rem 0.8rem;
+  border-radius: 6px;
+  font-size: 0.775rem;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: all 0.15s ease-in-out;
+  white-space: nowrap;
+  background: #2563eb;
+  color: #ffffff !important;
+  border: 1px solid #1d4ed8;
+  box-shadow: 0 1px 2px rgba(37, 99, 235, 0.2);
+  line-height: 1.2;
+  user-select: none;
+}
+
+.caw-btn-manage svg {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+  stroke: #ffffff;
+}
+
+.caw-btn-manage:hover:not(:disabled) {
+  background: #1d4ed8;
+  border-color: #1e40af;
+  box-shadow: 0 2px 5px rgba(37, 99, 235, 0.35);
+  transform: translateY(-1px);
+}
+
+.caw-btn-manage:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+.caw-btn-manage:focus-visible {
+  outline: 2px solid #93c5fd;
+  outline-offset: 2px;
+}
+
+.caw-btn-manage:disabled {
+  background: #f1f5f9;
+  color: #94a3b8 !important;
+  border-color: #e2e8f0;
+  cursor: not-allowed;
+  box-shadow: none;
+  transform: none;
+}
+
+.caw-btn-manage:disabled svg {
+  stroke: #94a3b8;
+}
+
+/* View Button */
+.caw-btn-view {
+  background: #ffffff;
+  color: #1e293b;
+  border: 1px solid #cbd5e1;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+}
+
+.caw-btn-view:hover {
+  background: #f8fafc;
+  border-color: #94a3b8;
+  color: #0f172a;
+}
+
+/* Edit Button */
+.caw-btn-edit {
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid #bfdbfe;
+}
+
+.caw-btn-edit:hover {
+  background: #2563eb;
+  color: #ffffff;
+  border-color: #1d4ed8;
+  box-shadow: 0 1px 3px rgba(37, 99, 235, 0.25);
+}
+
+/* More Actions Dropdown Toggle Button */
+.caw-btn-more {
+  background: #ffffff;
+  color: #64748b;
+  border: 1px solid #cbd5e1;
+  padding: 0.34rem 0.5rem;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.caw-btn-more:hover, .caw-btn-more.active {
+  background: #f1f5f9;
+  color: #0f172a;
+  border-color: #94a3b8;
+}
+
+/* Action Dropdown Menu */
+.caw-action-menu-dropdown {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 100;
+  min-width: 195px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  box-shadow: 0 10px 25px -5px rgba(15, 23, 42, 0.15), 0 8px 10px -6px rgba(15, 23, 42, 0.1);
+  padding: 4px;
+  animation: cawFadeIn 0.15s ease-out;
+}
+
+.caw-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  width: 100%;
+  padding: 0.45rem 0.75rem;
+  font-size: 0.775rem;
+  font-weight: 500;
+  color: #334155;
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  text-align: left;
+  transition: all 0.12s;
+  box-sizing: border-box;
+}
+
+.caw-menu-item svg {
+  width: 14px;
+  height: 14px;
+  color: #64748b;
+  flex-shrink: 0;
+}
+
+.caw-menu-item:hover:not(:disabled) {
+  background: #f8fafc;
+  color: #0f172a;
+}
+
+.caw-menu-item:hover:not(:disabled) svg {
+  color: #2563eb;
+}
+
+.caw-menu-item.danger {
+  color: #dc2626;
+}
+
+.caw-menu-item.danger svg {
+  color: #dc2626;
+}
+
+.caw-menu-item.danger:hover:not(:disabled) {
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+.caw-menu-item:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.caw-menu-divider {
+  height: 1px;
+  background: #f1f5f9;
+  margin: 4px 0;
+}
+
+/* Pagination */
+.caw-pagination {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0.75rem 1.25rem;
+  background: #f8fafc;
+  border-top: 1px solid #e2e8f0;
+  font-size: 0.8rem;
+  color: #64748b;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.caw-pagination-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.caw-page-btn {
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  color: #334155;
+  padding: 0.32rem 0.75rem;
+  border-radius: 6px;
+  font-size: 0.775rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.12s;
+}
+
+.caw-page-btn:hover:not(:disabled) {
+  background: #f1f5f9;
+  border-color: #94a3b8;
+  color: #0f172a;
+}
+
+.caw-page-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* ── Calendar View ── */
+.caw-calendar-container {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 1.25rem;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+}
+
+.caw-calendar-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 1rem;
+}
+
+.caw-calendar-nav {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.caw-calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 6px;
+}
+
+.caw-calendar-weekday {
+  text-align: center;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: #64748b;
+  padding: 0.5rem 0;
+  background: #f8fafc;
+  border-radius: 6px;
+  text-transform: uppercase;
+}
+
+.caw-calendar-day {
+  min-height: 95px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 0.4rem;
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  transition: border-color 0.15s;
+}
+
+.caw-calendar-day.empty {
+  background: #f8fafc;
+  border-color: #f1f5f9;
+}
+
+.caw-calendar-day.today {
+  border-color: #2563eb;
+  background: #f8faff;
+}
+
+.caw-day-number {
+  font-size: 0.775rem;
+  font-weight: 700;
+  color: #334155;
+  margin-bottom: 0.2rem;
+}
+
+.caw-cal-item {
+  font-size: 0.68rem;
+  padding: 0.2rem 0.4rem;
+  border-radius: 4px;
+  background: #eff6ff;
+  color: #1e40af;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+  border-left: 2px solid #2563eb;
+}
+
+.caw-cal-item:hover {
+  background: #dbeafe;
+}
+
+/* ── Activity Detail Drawer ── */
+.caw-drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.45);
+  backdrop-filter: blur(2px);
+  z-index: 1050;
+  display: flex;
+  justify-content: flex-end;
+  animation: cawFadeIn 0.2s ease;
+}
+
+.caw-drawer {
+  width: 520px;
+  max-width: 95vw;
+  height: 100vh;
+  background: #ffffff;
+  box-shadow: -6px 0 24px rgba(15, 23, 42, 0.15);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  animation: cawSlideInRight 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes cawSlideInRight {
+  from { transform: translateX(100%); }
+  to { transform: translateX(0); }
+}
+
+.caw-drawer-header {
+  padding: 1.15rem 1.4rem;
+  border-bottom: 1px solid #e2e8f0;
+  background: #f8fafc;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+}
+
+.caw-drawer-body {
+  padding: 1.4rem;
+  overflow-y: auto;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.caw-drawer-footer {
+  padding: 1rem 1.4rem;
+  border-top: 1px solid #e2e8f0;
+  background: #f8fafc;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.caw-detail-card {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 1rem;
+}
+
+.caw-detail-card h4 {
+  margin: 0 0 0.65rem 0;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: #0f172a;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.caw-detail-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+}
+
+.caw-detail-field {
+  display: flex;
+  flex-direction: column;
+}
+
+.caw-detail-label {
+  font-size: 0.725rem;
+  font-weight: 600;
+  color: #64748b;
+}
+
+.caw-detail-value {
+  font-size: 0.825rem;
+  font-weight: 600;
+  color: #0f172a;
+  margin-top: 0.15rem;
+}
+
+/* ── Modal Dialogs ── */
+.caw-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.5);
+  backdrop-filter: blur(2px);
+  z-index: 1100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  animation: cawFadeIn 0.18s ease;
+}
+
+.caw-modal {
+  background: #ffffff;
+  border-radius: 14px;
+  width: 580px;
+  max-width: 95vw;
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.2);
+  overflow: hidden;
+}
+
+.caw-modal-header {
+  padding: 1.15rem 1.4rem;
+  border-bottom: 1px solid #e2e8f0;
+  background: #f8fafc;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.caw-modal-header h3 {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.caw-modal-close-btn {
+  background: transparent;
+  border: 1px solid #cbd5e1;
+  color: #64748b;
+  padding: 0.25rem 0.6rem;
+  border-radius: 6px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.12s;
+}
+
+.caw-modal-close-btn:hover {
+  background: #f1f5f9;
+  color: #0f172a;
+  border-color: #94a3b8;
+}
+
+.caw-modal-body {
+  padding: 1.4rem;
+  overflow-y: auto;
+  flex: 1;
+}
+
+.caw-modal-footer {
+  padding: 1rem 1.4rem;
+  border-top: 1px solid #e2e8f0;
+  background: #f8fafc;
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.65rem;
+}
+
+/* Forms */
+.caw-form-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1rem;
+}
+
+.caw-form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.caw-form-group.full-width {
+  grid-column: 1 / -1;
+}
+
+.caw-form-label {
+  font-size: 0.785rem;
+  font-weight: 600;
+  color: #334155;
+}
+
+.caw-form-label .req {
+  color: #dc2626;
+  margin-left: 2px;
+}
+
+.caw-input, .caw-form-select, .caw-textarea {
+  width: 100%;
+  padding: 0.52rem 0.8rem;
+  font-size: 0.825rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 7px;
+  background: #ffffff;
+  color: #0f172a;
+  outline: none;
+  box-sizing: border-box;
+  transition: all 0.15s;
+}
+
+.caw-input:focus, .caw-form-select:focus, .caw-textarea:focus {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+}
+
+.caw-textarea {
+  min-height: 80px;
+  resize: vertical;
+}
+
+/* Empty / Spinner States */
+.caw-empty-state {
+  padding: 3rem 1.5rem;
+  text-align: center;
+  color: #64748b;
+}
+
+.caw-spinner {
+  width: 32px;
+  height: 32px;
+  border: 3px solid #e2e8f0;
+  border-top-color: #2563eb;
+  border-radius: 50%;
+  animation: cawSpin 0.8s linear infinite;
+  margin: 0 auto 0.75rem auto;
+}
+
+@keyframes cawSpin {
+  to { transform: rotate(360deg); }
+}
