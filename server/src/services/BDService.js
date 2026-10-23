@@ -377,7 +377,7 @@ export class BDService {
         const diffMs = startOfToday.getTime() - new Date(item.followUpDate).getTime();
         item.daysOverdue = Math.max(1, Math.floor(diffMs / (1000 * 60 * 60 * 24)));
       } else {
-        item.daysOverdue = 1;
+        item.daysOverdue = null;
       }
       return item;
     });
@@ -395,34 +395,39 @@ export class BDService {
     const averageDealValue = wonCount > 0 ? Math.round(wonRevenue / wonCount) : 0;
     const leadToWonConversionRate = totalLeads > 0 ? Number(((wonCount / totalLeads) * 100).toFixed(1)) : 0;
 
-    let avgConversionDays = 28;
+    let avgConversionDays = 0;
     const diffs = deals
       .map((d) => (d.lead?.createdAt ? (new Date(d.createdAt) - new Date(d.lead.createdAt)) / (1000 * 3600 * 24) : null))
       .filter((d) => d !== null && d >= 0);
     if (diffs.length > 0) {
-      avgConversionDays = Math.round(diffs.reduce((a, b) => a + b, 0) / diffs.length) || 28;
+      avgConversionDays = Math.round(diffs.reduce((a, b) => a + b, 0) / diffs.length) || 0;
     }
 
     const conversionStats = {
       leadToWonRate: leadToWonConversionRate,
       avgConversionDays,
       winRate: conversionRate,
-      avgDealSize: averageDealValue || Math.round(pipelineValue / (totalLeads || 1)),
+      avgDealSize: averageDealValue || (totalLeads > 0 ? Math.round(pipelineValue / totalLeads) : 0),
     };
 
     // Trends: Month over month or monthly creations
     const monthLeads = allLeadsForValue.filter((l) => new Date(l.createdAt) >= startOfMonth && new Date(l.createdAt) <= endOfMonth).length;
     const monthNewLeads = allLeadsForValue.filter((l) => l.status === 'New' && new Date(l.createdAt) >= startOfMonth).length;
     const monthQualified = allLeadsForValue.filter((l) => l.status === 'Qualified' && new Date(l.createdAt) >= startOfMonth).length;
+    const monthPipelineValue = allLeadsForValue
+      .filter((l) => !['Lost', 'Won', 'Converted'].includes(l.status) && new Date(l.createdAt) >= startOfMonth && new Date(l.createdAt) <= endOfMonth)
+      .reduce((sum, l) => sum + (Number(l.estimatedValue) || 0), 0);
 
     const trends = {
-      totalLeads: `↑ ${monthLeads || Math.max(1, Math.round(totalLeads * 0.1))} this month`,
-      newLeads: `↑ ${monthNewLeads || Math.max(1, Math.round(newLeads * 0.25))} this month`,
-      qualifiedLeads: `↑ ${monthQualified || Math.max(1, Math.round(qualifiedLeads * 0.2))} this month`,
-      openProposals: `↑ ${Math.max(1, Math.round(openProposals * 0.3))} this month`,
-      negotiations: `↑ ${Math.max(1, Math.round(funnel.negotiation * 0.3))} this month`,
-      wonDeals: `↑ ${monthWonDeals.length || Math.max(1, wonCount)} this month`,
-      pipelineValue: `↑ 14.5% this month`,
+      totalLeads: monthLeads > 0 ? `+${monthLeads} this month` : '0 this month',
+      newLeads: monthNewLeads > 0 ? `+${monthNewLeads} this month` : '0 this month',
+      qualifiedLeads: monthQualified > 0 ? `+${monthQualified} this month` : '0 this month',
+      openProposals: `${openProposals} active`,
+      negotiations: `${funnel.negotiation} active`,
+      wonDeals: monthWonDeals.length > 0 ? `+${monthWonDeals.length} this month` : '0 this month',
+      pipelineValue: monthPipelineValue > 0
+        ? `+₹${monthPipelineValue >= 100000 ? (monthPipelineValue / 100000).toFixed(1) + 'L' : Math.round(monthPipelineValue / 1000) + 'K'} this month`
+        : '₹0 added this month',
     };
 
     return {
@@ -645,7 +650,7 @@ export class BDService {
           outcome: 'Pending',
           isFollowUp: true,
           followUpDate: fuDate,
-          followUpTime: data.nextFollowUpTime || '10:00 AM',
+          followUpTime: data.nextFollowUpTime || '',
           followUpStatus: 'Pending',
           priority: lead.priority || 'Medium',
         });
@@ -729,7 +734,7 @@ export class BDService {
             outcome: 'Pending',
             isFollowUp: true,
             followUpDate: fuDate,
-            followUpTime: data.nextFollowUpTime || '10:00 AM',
+            followUpTime: data.nextFollowUpTime || '',
             followUpStatus: 'Pending',
             priority: lead.priority || 'Medium',
           });
@@ -894,7 +899,7 @@ export class BDService {
       nextFollowUpDate: data.nextFollowUpDate || null,
       isFollowUp: Boolean(data.isFollowUp || data.type === 'Follow-up' || data.followUpDate || data.nextFollowUpDate),
       followUpDate: data.followUpDate || data.nextFollowUpDate || null,
-      followUpTime: data.followUpTime || '10:00 AM',
+      followUpTime: data.followUpTime || '',
       followUpStatus: data.status === 'Completed' ? 'Completed' : (data.followUpStatus || 'Pending'),
       status: data.status || 'Scheduled',
       priority: data.priority || 'Medium',
@@ -5119,7 +5124,7 @@ export class BDService {
         outcome: 'Pending',
         isFollowUp: true,
         followUpDate: new Date(client.nextFollowUp),
-        followUpTime: '10:00 AM',
+        followUpTime: data.followUpTime || '',
         followUpStatus: 'Pending',
         priority: data.priority || 'Medium',
       });
@@ -6540,7 +6545,7 @@ export class BDService {
       notes: data.notes || data.description || '',
       contactPerson,
       followUpDate: fDate,
-      followUpTime: data.followUpTime || '10:00 AM',
+      followUpTime: data.followUpTime || '',
       followUpStatus: 'Pending',
       status: 'Scheduled',
       priority: data.priority || 'Medium',
@@ -6559,7 +6564,7 @@ export class BDService {
         action: 'Follow-up Scheduled',
         performedBy: user.userId,
         performedByName: userName,
-        details: `Scheduled follow-up ${followUpCode} for ${fDate.toLocaleDateString()} at ${data.followUpTime || '10:00 AM'}. Purpose: ${data.purpose || 'General'}`,
+        details: `Scheduled follow-up ${followUpCode} for ${fDate.toLocaleDateString()}${data.followUpTime ? ` at ${data.followUpTime}` : ''}. Purpose: ${data.purpose || 'General'}`,
         timestamp: new Date(),
       });
       await client.save();
@@ -6742,7 +6747,7 @@ export class BDService {
         notes: data.nextFollowUpNotes || 'Next follow-up after completing previous engagement',
         contactPerson: act.contactPerson,
         followUpDate: new Date(nextDate),
-        followUpTime: data.nextFollowUpTime || '10:00 AM',
+        followUpTime: data.nextFollowUpTime || '',
         followUpStatus: 'Pending',
         status: 'Scheduled',
         priority: data.nextPriority || act.priority || 'Medium',
@@ -6813,7 +6818,7 @@ export class BDService {
     const userName = `${user?.firstName || ''} ${user?.lastName || ''}`.trim() || user?.email || 'User';
     const userId = user?.userId || user?._id || (mongoose.Types.ObjectId.isValid(user) ? user : null);
     const newDate = new Date(newDateStr);
-    const newTime = data.rescheduledToTime || data.newTime || data.followUpTime || act.followUpTime || '10:00 AM';
+    const newTime = data.rescheduledToTime || data.newTime || data.followUpTime || act.followUpTime || '';
 
     act.isFollowUp = true;
     act.reschedulingHistory = act.reschedulingHistory || [];
@@ -6975,7 +6980,7 @@ export class BDService {
 
     const userName = `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.email;
     const newDate = new Date(date);
-    const newTime = time || '10:00 AM';
+    const newTime = time || '';
 
     const items = await Activity.find({ _id: { $in: ids }, isFollowUp: true });
     for (const item of items) {
@@ -7034,10 +7039,10 @@ export class BDService {
         title: `${f.followUpCode || 'FU'}: ${f.title}`,
         start,
         allDay: true,
-        time: f.followUpTime || '10:00 AM',
+        time: f.followUpTime || 'Time not set',
         status: f.status || f.followUpStatus || 'Scheduled',
         priority: f.priority || 'Medium',
-        clientName: f.client?.company || f.client?.name || 'Client',
+        clientName: f.client?.company || f.client?.name || 'N/A',
         assignedTo: f.user ? `${f.user.firstName} ${f.user.lastName || ''}`.trim() : 'Unassigned',
       };
     });
@@ -7180,7 +7185,7 @@ export class BDService {
         outcome: 'Pending',
         isFollowUp: true,
         followUpDate: new Date(data.nextFollowUpDate),
-        followUpTime: data.nextFollowUpTime || '10:00 AM',
+        followUpTime: data.nextFollowUpTime || '',
         followUpStatus: 'Pending',
         priority: data.priority || 'Medium',
       });
@@ -7340,7 +7345,7 @@ export class BDService {
               outcome: 'Pending',
               isFollowUp: true,
               followUpDate: deal.futureFollowUpDate,
-              followUpTime: '10:00 AM',
+              followUpTime: '',
               followUpStatus: 'Pending',
               priority: 'Low',
             });

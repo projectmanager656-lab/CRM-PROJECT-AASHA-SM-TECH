@@ -359,7 +359,11 @@ export default function ClientOpportunitiesWorkspace({
         apiClient.get('/bd/deals/dashboard-summary', { params: { includeClosed: 'true' } }).catch(() => null),
       ]);
       if (dealsRes.data?.success) {
-        setDeals(dealsRes.data.data || []);
+        const rawDeals = dealsRes.data.data;
+        const list = Array.isArray(rawDeals)
+          ? rawDeals
+          : (Array.isArray(rawDeals?.deals) ? rawDeals.deals : []);
+        setDeals(list);
       } else {
         setError(dealsRes.data?.message || 'Failed to load deals.');
       }
@@ -1771,9 +1775,9 @@ export default function ClientOpportunitiesWorkspace({
                       <div className="opp-followup-meta">
                         <span>{act.deal?.dealId || 'DEAL'}</span>
                         <span>•</span>
-                        <span>{act.client?.company || act.client?.name || 'Client Account'}</span>
+                        <span>{act.client?.company || act.client?.name || 'N/A'}</span>
                         <span className="opp-followup-date-badge overdue">
-                          Due: {formatDate(act.followUpDate || act.dueDate)}
+                          Due: {formatDate(act.followUpDate)}
                         </span>
                       </div>
                     </div>
@@ -1811,13 +1815,13 @@ export default function ClientOpportunitiesWorkspace({
                 {dashboardSummary.upcomingFollowUps.map((act) => (
                   <div key={act._id} className="opp-followup-item upcoming">
                     <div className="opp-followup-info">
-                      <strong className="opp-followup-title">{act.title || 'Scheduled Touchpoint'}</strong>
+                      <strong className="opp-followup-title">{act.title || 'Follow-up'}</strong>
                       <div className="opp-followup-meta">
                         <span>{act.deal?.dealId || 'DEAL'}</span>
                         <span>•</span>
-                        <span>{act.client?.company || act.client?.name || 'Client Account'}</span>
+                        <span>{act.client?.company || act.client?.name || 'N/A'}</span>
                         <span className="opp-followup-date-badge upcoming">
-                          {formatDate(act.followUpDate || act.dueDate)}
+                          {formatDate(act.followUpDate)}
                         </span>
                       </div>
                     </div>

@@ -78,7 +78,7 @@ export default function BusinessDevelopmentDashboard() {
   const [selectedFollowUpForReschedule, setSelectedFollowUpForReschedule] = useState(null);
   const [rescheduleForm, setRescheduleForm] = useState({
     rescheduledToDate: '',
-    rescheduledToTime: '10:00',
+    rescheduledToTime: '',
     notes: '',
   });
 
@@ -129,11 +129,11 @@ export default function BusinessDevelopmentDashboard() {
     lead: '',
   });
   const [targetForm, setTargetForm] = useState({
-    leadTarget: 15,
-    meetingTarget: 10,
-    proposalTarget: 8,
-    wonDealTarget: 4,
-    revenueTarget: 500000,
+    leadTarget: 0,
+    meetingTarget: 0,
+    proposalTarget: 0,
+    wonDealTarget: 0,
+    revenueTarget: 0,
   });
 
   const [servicesList, setServicesList] = useState([]);
@@ -184,10 +184,10 @@ export default function BusinessDevelopmentDashboard() {
       if (resMetrics.data.data?.targets) {
         setTargetForm((prev) => ({
           ...prev,
-          leadTarget: resMetrics.data.data.targets.leadTarget || 15,
-          revenueTarget: resMetrics.data.data.targets.revenueTarget || 500000,
-          wonDealTarget: resMetrics.data.data.targets.wonDealTarget || 4,
-          proposalTarget: resMetrics.data.data.targets.proposalTarget || 8,
+          leadTarget: resMetrics.data.data.targets.leadTarget ?? 0,
+          revenueTarget: resMetrics.data.data.targets.revenueTarget ?? 0,
+          wonDealTarget: resMetrics.data.data.targets.wonDealTarget ?? 0,
+          proposalTarget: resMetrics.data.data.targets.proposalTarget ?? 0,
         }));
       }
 
@@ -346,7 +346,7 @@ export default function BusinessDevelopmentDashboard() {
     setSelectedFollowUpForReschedule(item);
     setRescheduleForm({
       rescheduledToDate: '',
-      rescheduledToTime: '10:00',
+      rescheduledToTime: item.rawItem?.followUpTime && item.rawItem.followUpTime !== 'Time not set' ? item.rawItem.followUpTime : '',
       notes: '',
     });
     setIsRescheduleModalOpen(true);
@@ -361,7 +361,9 @@ export default function BusinessDevelopmentDashboard() {
     }
     setSubmitting(true);
     try {
-      const scheduledIso = `${rescheduleForm.rescheduledToDate}T${rescheduleForm.rescheduledToTime || '10:00'}:00`;
+      const scheduledIso = rescheduleForm.rescheduledToTime
+        ? `${rescheduleForm.rescheduledToDate}T${rescheduleForm.rescheduledToTime}:00`
+        : rescheduleForm.rescheduledToDate;
       await apiClient.patch(`/bd/follow-ups/${selectedFollowUpForReschedule._id}`, {
         status: 'Rescheduled',
         rescheduledTo: scheduledIso,
@@ -429,51 +431,23 @@ export default function BusinessDevelopmentDashboard() {
     weekday: 'long',
   });
 
-  // Data helpers for Reference Image 1 alignment
-  const defaultTodayFollowUps = [
-    { id: '1', leadName: 'ABC Pvt Ltd', note: 'Pricing discussion', type: 'Call', time: '10:30 AM', status: 'Pending', phone: '+91 98765 43210', email: 'contact@abcpvt.com' },
-    { id: '2', leadName: 'XYZ Solutions', note: 'Proposal review', type: 'Meeting', time: '12:00 PM', status: 'Due', phone: '+91 98765 43211', email: 'sales@xyzsolutions.com' },
-    { id: '3', leadName: 'PQR Technologies', note: 'Requirement discussion', type: 'Call', time: '03:00 PM', status: 'Pending', phone: '+91 98765 43212', email: 'info@pqrtech.com' },
-    { id: '4', leadName: 'LMN Infotech', note: 'Demo call', type: 'Call', time: '04:30 PM', status: 'Pending', phone: '+91 98765 43213', email: 'reach@lmninfo.com' },
-  ];
+  // Data helpers for genuine database records
+  const displayedTodayFollowUps = (todayFollowUpsList.length > 0 ? todayFollowUpsList : followUpsList)
+    .slice(0, 4)
+    .map((act, idx) => ({
+      id: act._id || String(idx + 1),
+      leadName: act.lead?.company || act.lead?.name || act.client?.name || act.client?.company || 'Unnamed Lead',
+      note: act.title || act.notes || act.purpose || 'Follow-up discussion',
+      type: act.type || 'Call',
+      time: act.followUpTime || 'Time not set',
+      status: act.followUpStatus === 'Pending' ? 'Pending' : (act.followUpStatus || (act.status === 'Completed' ? 'Completed' : 'Pending')),
+      phone: act.lead?.phone || act.client?.phone || '',
+      email: act.lead?.email || act.client?.email || '',
+      rawItem: act,
+    }));
 
-  const displayedTodayFollowUps = todayFollowUpsList.length > 0
-    ? todayFollowUpsList.slice(0, 4).map((act, idx) => ({
-        id: act._id || String(idx + 1),
-        leadName: act.lead?.company || act.lead?.name || act.client?.name || defaultTodayFollowUps[idx]?.leadName || 'Prospect',
-        note: act.title || act.notes || act.purpose || defaultTodayFollowUps[idx]?.note || 'Follow-up discussion',
-        type: act.type || defaultTodayFollowUps[idx]?.type || 'Call',
-        time: act.followUpTime || (act.followUpDate ? new Date(act.followUpDate).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : defaultTodayFollowUps[idx]?.time),
-        status: act.followUpStatus === 'Pending' ? (idx === 1 ? 'Due' : 'Pending') : (act.followUpStatus || 'Pending'),
-        phone: act.lead?.phone || act.client?.phone || defaultTodayFollowUps[idx]?.phone,
-        email: act.lead?.email || act.client?.email || defaultTodayFollowUps[idx]?.email,
-        rawItem: act,
-      }))
-    : (followUpsList.length > 0
-        ? followUpsList.slice(0, 4).map((act, idx) => ({
-            id: act._id || String(idx + 1),
-            leadName: act.lead?.company || act.lead?.name || act.client?.name || defaultTodayFollowUps[idx]?.leadName || 'Prospect',
-            note: act.title || act.notes || act.purpose || defaultTodayFollowUps[idx]?.note || 'Follow-up discussion',
-            type: act.type || defaultTodayFollowUps[idx]?.type || 'Call',
-            time: act.followUpTime || (act.followUpDate ? new Date(act.followUpDate).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : defaultTodayFollowUps[idx]?.time),
-            status: act.followUpStatus === 'Pending' ? (idx === 1 ? 'Due' : 'Pending') : (act.followUpStatus || 'Pending'),
-            phone: act.lead?.phone || act.client?.phone || defaultTodayFollowUps[idx]?.phone,
-            email: act.lead?.email || act.client?.email || defaultTodayFollowUps[idx]?.email,
-            rawItem: act,
-          }))
-        : defaultTodayFollowUps);
-
-  const defaultSources = [
-    { label: 'Website', pct: 35, color: '#3b82f6' },
-    { label: 'Referral', pct: 22, color: '#06b6d4' },
-    { label: 'LinkedIn', pct: 15, color: '#8b5cf6' },
-    { label: 'Instagram', pct: 11, color: '#ec4899' },
-    { label: 'Google', pct: 9, color: '#f59e0b' },
-    { label: 'Other', pct: 8, color: '#94a3b8' },
-  ];
-
-  let calculatedSourceItems = defaultSources;
-  const sourceKeys = Object.keys(sources);
+  let calculatedSourceItems = [];
+  const sourceKeys = Object.keys(sources || {});
   if (sourceKeys.length > 0) {
     const totalSourceCount = sourceKeys.reduce((acc, k) => acc + (sources[k] || 0), 0);
     if (totalSourceCount > 0) {
@@ -486,77 +460,106 @@ export default function BusinessDevelopmentDashboard() {
     }
   }
 
+  const totalLeadsCount = kpis.totalLeads || 0;
+  const getClampedPct = (stageCount, total) => {
+    if (!total || total <= 0 || !stageCount || stageCount <= 0) return 0;
+    const pct = Math.round((stageCount / total) * 100);
+    return Math.min(100, Math.max(0, pct));
+  };
+
   const funnelTiers = [
-    { name: 'Total Leads', count: kpis.totalLeads ?? 124, color: '#2563eb', width: '100%' },
-    { name: 'Contacted', count: funnel.contacted ?? 91, color: '#0284c7', width: '84%' },
-    { name: 'Qualified', count: funnel.qualified ?? 52, color: '#0d9488', width: '68%' },
-    { name: 'Proposal', count: funnel.proposal ?? 28, color: '#f59e0b', width: '52%' },
-    { name: 'Negotiation', count: funnel.negotiation ?? 16, color: '#ea580c', width: '36%' },
-    { name: 'Won', count: funnel.won || kpis.wonDeals || 9, color: '#ef4444', width: '22%' },
+    { name: 'Total Leads', count: totalLeadsCount, color: '#2563eb', width: `${totalLeadsCount > 0 ? 100 : 0}%` },
+    { name: 'Contacted', count: funnel.contacted || 0, color: '#0284c7', width: `${getClampedPct(funnel.contacted, totalLeadsCount)}%` },
+    { name: 'Qualified', count: funnel.qualified || 0, color: '#0d9488', width: `${getClampedPct(funnel.qualified, totalLeadsCount)}%` },
+    { name: 'Proposal', count: funnel.proposal || 0, color: '#f59e0b', width: `${getClampedPct(funnel.proposal, totalLeadsCount)}%` },
+    { name: 'Negotiation', count: funnel.negotiation || 0, color: '#ea580c', width: `${getClampedPct(funnel.negotiation, totalLeadsCount)}%` },
+    { name: 'Won', count: funnel.won ?? kpis.wonDeals ?? 0, color: '#16a34a', width: `${getClampedPct(funnel.won ?? kpis.wonDeals, totalLeadsCount)}%` },
   ];
 
   const quotationStatuses = [
-    { label: 'Draft', count: quotationSummary.Draft ?? 4, dot: '#1e40af' },
-    { label: 'Sent', count: quotationSummary.Sent ?? 8, dot: '#0284c7' },
-    { label: 'Viewed', count: quotationSummary.Viewed ?? 6, dot: '#3b82f6' },
-    { label: 'Negotiation', count: quotationSummary.Negotiation ?? 5, dot: '#8b5cf6' },
-    { label: 'Accepted', count: quotationSummary.Accepted ?? 3, dot: '#f59e0b' },
-    { label: 'Rejected', count: quotationSummary.Rejected ?? 2, dot: '#ef4444' },
-    { label: 'Expired', count: quotationSummary.Expired ?? 1, dot: '#94a3b8' },
+    { label: 'Draft', count: quotationSummary.Draft || 0, dot: '#1e40af' },
+    { label: 'Sent', count: quotationSummary.Sent || 0, dot: '#0284c7' },
+    { label: 'Viewed', count: quotationSummary.Viewed || 0, dot: '#3b82f6' },
+    { label: 'Negotiation', count: quotationSummary.Negotiation || 0, dot: '#8b5cf6' },
+    { label: 'Accepted', count: quotationSummary.Accepted || 0, dot: '#f59e0b' },
+    { label: 'Rejected', count: quotationSummary.Rejected || 0, dot: '#ef4444' },
+    { label: 'Expired', count: quotationSummary.Expired || 0, dot: '#94a3b8' },
   ];
 
   const displayedOpportunities = topOpportunities.length > 0
-    ? topOpportunities.slice(0, 5).map((opp, idx) => ({
-        id: opp._id || String(idx + 1),
-        name: opp.company || opp.name || opp.title || 'Opportunity',
-        stage: opp.status || opp.stage || 'Proposal',
-        val: opp.estimatedValue || opp.value || opp.finalValue || 0,
-        rankColor: '#ea580c',
-        rankBg: '#ffedd5',
-        stageBg: '#fffbeb',
-        stageColor: '#d97706',
-      }))
+    ? topOpportunities.slice(0, 5).map((opp, idx) => {
+        const stageVal = opp.status || opp.stage || 'Unspecified Stage';
+        return {
+          id: opp._id || String(idx + 1),
+          name: opp.company || opp.name || opp.title || 'Untitled Opportunity',
+          stage: stageVal,
+          val: opp.estimatedValue || opp.value || opp.finalValue || 0,
+          rankColor: '#ea580c',
+          rankBg: '#ffedd5',
+          stageBg: stageVal === 'Won' ? '#dcfce7' : stageVal === 'Negotiation' ? '#fff7ed' : '#fffbeb',
+          stageColor: stageVal === 'Won' ? '#16a34a' : stageVal === 'Negotiation' ? '#ea580c' : '#d97706',
+        };
+      })
     : [];
 
   const displayedActiveLeads = activeLeads.length > 0
     ? activeLeads.slice(0, 5).map((ld, idx) => {
-        let followUpStr = 'Upcoming';
+        let followUpStr = 'None';
         if (ld.nextFollowUp) {
           const d = new Date(ld.nextFollowUp);
           const isToday = d.toDateString() === new Date().toDateString();
-          const timeStr = ld.nextFollowUpTime || '10:00 AM';
-          followUpStr = isToday ? `Today, ${timeStr}` : formatDate(ld.nextFollowUp);
+          followUpStr = isToday ? (ld.nextFollowUpTime ? `Today, ${ld.nextFollowUpTime}` : 'Today (Time not set)') : formatDate(ld.nextFollowUp);
         }
         return {
           id: ld._id || String(idx + 1),
-          name: ld.name || ld.company || 'Lead',
-          company: ld.company || ld.name || 'Company',
-          stage: ld.status || 'New',
+          name: ld.name || ld.company || 'Unnamed Lead',
+          company: ld.company || ld.name || 'Unspecified Company',
+          stage: ld.status || 'Unspecified',
           nextFollowUp: followUpStr,
           estValue: ld.estimatedValue || 0,
-          priority: ld.priority || 'Medium',
+          priority: ld.priority || 'Unassigned',
         };
       })
     : (recentLeads.length > 0
         ? recentLeads.slice(0, 5).map((ld, idx) => ({
             id: ld._id || String(idx + 1),
-            name: ld.name || ld.company || 'Lead',
-            company: ld.company || ld.name || 'Company',
-            stage: ld.status || 'New',
+            name: ld.name || ld.company || 'Unnamed Lead',
+            company: ld.company || ld.name || 'Unspecified Company',
+            stage: ld.status || 'Unspecified',
             nextFollowUp: ld.nextFollowUp ? formatDate(ld.nextFollowUp) : 'None',
             estValue: ld.estimatedValue || 0,
-            priority: ld.priority || 'Medium',
+            priority: ld.priority || 'Unassigned',
           }))
         : []);
 
   const displayedOverdueItems = overdueFollowUpsList.length > 0
-    ? overdueFollowUpsList.slice(0, 3).map((item, idx) => ({
-        id: item._id || String(idx + 1),
-        name: item.lead?.company || item.lead?.name || item.client?.name || item.client?.company || item.title || 'Prospect',
-        overdueText: `${item.daysOverdue || 1} day${(item.daysOverdue || 1) > 1 ? 's' : ''} overdue`,
-        phone: item.lead?.phone || item.client?.phone || '',
-        rawItem: item,
-      }))
+    ? overdueFollowUpsList.slice(0, 3).map((item, idx) => {
+        let overdueText = 'Overdue';
+        if (typeof item.daysOverdue === 'number' && item.daysOverdue > 0) {
+          overdueText = `${item.daysOverdue} day${item.daysOverdue > 1 ? 's' : ''} overdue`;
+        } else {
+          const rawDate = item.followUpDate;
+          if (rawDate) {
+            const due = new Date(rawDate);
+            if (!isNaN(due.getTime())) {
+              const diffMs = Date.now() - due.getTime();
+              const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
+              if (diffDays > 0) {
+                overdueText = `${diffDays} day${diffDays > 1 ? 's' : ''} overdue`;
+              } else {
+                overdueText = 'Due today';
+              }
+            }
+          }
+        }
+        return {
+          id: item._id || String(idx + 1),
+          name: item.lead?.company || item.lead?.name || item.client?.name || item.client?.company || item.title || 'N/A',
+          overdueText,
+          phone: item.lead?.phone || item.client?.phone || '',
+          rawItem: item,
+        };
+      })
     : [];
   const overdueCount = metrics?.followUps?.overdue ?? displayedOverdueItems.length;
 
@@ -570,7 +573,8 @@ export default function BusinessDevelopmentDashboard() {
           timeStr = isToday ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : formatDate(act.createdAt);
           dotColor = isToday ? '#0284c7' : '#94a3b8';
         }
-        const desc = act.notes || act.title || `${act.type || 'Action'} recorded for ${act.lead?.company || act.client?.name || 'Prospect'}`;
+        const targetEntity = act.lead?.company || act.lead?.name || act.client?.name || act.client?.company;
+        const desc = act.notes || act.title || (targetEntity ? `${act.type || 'Activity'} recorded for ${targetEntity}` : `${act.type || 'Activity'} recorded`);
         return {
           id: act._id || String(idx + 1),
           time: timeStr,
@@ -759,7 +763,7 @@ export default function BusinessDevelopmentDashboard() {
           </div>
           <div className="bd-period-stat-item">
             <span>Won Revenue:</span>
-            <strong>{formatINR(periodSummary.wonRevenue || 0)}</strong>
+            <strong>{formatINR(periodSummary.wonRevenue ?? 0)}</strong>
           </div>
           <div className="bd-period-stat-item">
             <span>Last Refreshed:</span>
@@ -804,8 +808,8 @@ export default function BusinessDevelopmentDashboard() {
               </div>
               <div>
                 <span className="bd-kpi-label">Total Leads</span>
-                <strong className="bd-kpi-val-number">{kpis.totalLeads ?? 124}</strong>
-                <span className="bd-kpi-trend-pill">{trends?.totalLeads || '↑ 12 this month'}</span>
+                <strong className="bd-kpi-val-number">{kpis.totalLeads || 0}</strong>
+                <span className="bd-kpi-trend-pill">{trends?.totalLeads || '0 this month'}</span>
               </div>
             </article>
 
@@ -821,8 +825,8 @@ export default function BusinessDevelopmentDashboard() {
               </div>
               <div>
                 <span className="bd-kpi-label">New Leads</span>
-                <strong className="bd-kpi-val-number">{kpis.newLeads ?? 32}</strong>
-                <span className="bd-kpi-trend-pill">{trends?.newLeads || '↑ 8 this month'}</span>
+                <strong className="bd-kpi-val-number">{kpis.newLeads || 0}</strong>
+                <span className="bd-kpi-trend-pill">{trends?.newLeads || '0 this month'}</span>
               </div>
             </article>
 
@@ -839,7 +843,7 @@ export default function BusinessDevelopmentDashboard() {
               <div>
                 <span className="bd-kpi-label">Follow-ups Due</span>
                 <strong className="bd-kpi-val-number">
-                  {metrics?.followUps?.today ?? (displayedTodayFollowUps.length || 18)}
+                  {metrics?.followUps?.today ?? (displayedTodayFollowUps.length || 0)}
                 </strong>
                 <span className="bd-kpi-trend-pill danger">
                   {overdueCount > 0 ? `${overdueCount} Overdue` : 'All Caught Up'}
@@ -858,8 +862,8 @@ export default function BusinessDevelopmentDashboard() {
               </div>
               <div>
                 <span className="bd-kpi-label">Qualified Leads</span>
-                <strong className="bd-kpi-val-number">{kpis.qualifiedLeads ?? 52}</strong>
-                <span className="bd-kpi-trend-pill">{trends?.qualifiedLeads || '↑ 10 this month'}</span>
+                <strong className="bd-kpi-val-number">{kpis.qualifiedLeads || 0}</strong>
+                <span className="bd-kpi-trend-pill">{trends?.qualifiedLeads || '0 this month'}</span>
               </div>
             </article>
 
@@ -875,8 +879,8 @@ export default function BusinessDevelopmentDashboard() {
               </div>
               <div>
                 <span className="bd-kpi-label">Active Proposals</span>
-                <strong className="bd-kpi-val-number">{kpis.openProposals ?? 11}</strong>
-                <span className="bd-kpi-trend-pill">{trends?.openProposals || '↑ 3 this month'}</span>
+                <strong className="bd-kpi-val-number">{kpis.openProposals || 0}</strong>
+                <span className="bd-kpi-trend-pill">{trends?.openProposals || '0 active'}</span>
               </div>
             </article>
 
@@ -892,8 +896,8 @@ export default function BusinessDevelopmentDashboard() {
               </div>
               <div>
                 <span className="bd-kpi-label">Negotiations</span>
-                <strong className="bd-kpi-val-number">{kpis.negotiations ?? funnel.negotiation ?? 7}</strong>
-                <span className="bd-kpi-trend-pill">{trends?.negotiations || '↑ 2 this month'}</span>
+                <strong className="bd-kpi-val-number">{kpis.negotiations ?? funnel.negotiation ?? 0}</strong>
+                <span className="bd-kpi-trend-pill">{trends?.negotiations || '0 active'}</span>
               </div>
             </article>
 
@@ -911,8 +915,8 @@ export default function BusinessDevelopmentDashboard() {
               </div>
               <div>
                 <span className="bd-kpi-label">Won Deals</span>
-                <strong className="bd-kpi-val-number">{kpis.wonDeals ?? 4}</strong>
-                <span className="bd-kpi-trend-pill">{trends?.wonDeals || '↑ 2 this month'}</span>
+                <strong className="bd-kpi-val-number">{kpis.wonDeals || 0}</strong>
+                <span className="bd-kpi-trend-pill">{trends?.wonDeals || '0 this month'}</span>
               </div>
             </article>
 
@@ -926,8 +930,8 @@ export default function BusinessDevelopmentDashboard() {
               </div>
               <div>
                 <span className="bd-kpi-label">Pipeline Value</span>
-                <strong className="bd-kpi-val-number">{formatShortINR(kpis.pipelineValue || 1840000)}</strong>
-                <span className="bd-kpi-trend-pill">{trends?.pipelineValue || '↑ 14.5% this month'}</span>
+                <strong className="bd-kpi-val-number">{formatShortINR(kpis.pipelineValue || 0)}</strong>
+                <span className="bd-kpi-trend-pill">{trends?.pipelineValue || '₹0 added this month'}</span>
               </div>
             </article>
           </section>
@@ -957,35 +961,35 @@ export default function BusinessDevelopmentDashboard() {
             <div className="bd-secondary-kpi-strip">
               <div className="bd-sec-kpi-item">
                 <span>Active Pipeline Value</span>
-                <strong>{formatINR(kpis.pipelineValue || 1840000)}</strong>
+                <strong>{formatINR(kpis.pipelineValue || 0)}</strong>
               </div>
               <div className="bd-sec-kpi-item">
                 <span>Won Revenue</span>
-                <strong style={{ color: '#059669' }}>{formatINR(kpis.wonRevenue || 450000)}</strong>
+                <strong style={{ color: '#059669' }}>{formatINR(kpis.wonRevenue || 0)}</strong>
               </div>
               <div className="bd-sec-kpi-item">
                 <span>Contacted Leads</span>
-                <strong>{kpis.contactedLeads ?? 28}</strong>
+                <strong>{kpis.contactedLeads || 0}</strong>
               </div>
               <div className="bd-sec-kpi-item">
                 <span>Active Opportunities</span>
-                <strong>{kpis.opportunities ?? 15}</strong>
+                <strong>{kpis.opportunities || 0}</strong>
               </div>
               <div className="bd-sec-kpi-item">
                 <span>Open Quotations</span>
-                <strong>{kpis.openQuotations ?? quotationSummary.Draft ?? 4}</strong>
+                <strong>{kpis.openQuotations ?? quotationSummary.Draft ?? 0}</strong>
               </div>
               <div className="bd-sec-kpi-item">
                 <span>Lost Deals</span>
-                <strong style={{ color: '#dc2626' }}>{kpis.lostDeals ?? 3}</strong>
+                <strong style={{ color: '#dc2626' }}>{kpis.lostDeals || 0}</strong>
               </div>
               <div className="bd-sec-kpi-item">
                 <span>Total Clients</span>
-                <strong>{kpis.totalClients ?? 18}</strong>
+                <strong>{kpis.totalClients || 0}</strong>
               </div>
               <div className="bd-sec-kpi-item">
                 <span>Win / Conversion Rate</span>
-                <strong>{kpis.conversionRate ?? 57}%</strong>
+                <strong>{kpis.conversionRate || 0}%</strong>
               </div>
             </div>
           )}
@@ -1014,13 +1018,13 @@ export default function BusinessDevelopmentDashboard() {
               {/* Chevrons Strip (7 stages) */}
               <div className="bd-chevron-strip">
                 {[
-                  { key: 'New', count: funnel.new ?? 42, val: funnelValues.new ?? 870000, bg: '#3b82f6' },
-                  { key: 'Contacted', count: funnel.contacted ?? 28, val: funnelValues.contacted ?? 620000, bg: '#06b6d4' },
-                  { key: 'Qualified', count: funnel.qualified ?? 19, val: funnelValues.qualified ?? 510000, bg: '#14b8a6' },
-                  { key: 'Proposal', count: funnel.proposal ?? 11, val: funnelValues.proposal ?? 360000, bg: '#fb923c' },
-                  { key: 'Negotiation', count: funnel.negotiation ?? 7, val: funnelValues.negotiation ?? 280000, bg: '#f97316' },
-                  { key: 'Won', count: funnel.won || kpis.wonDeals || 4, val: funnelValues.won || 190000, bg: '#22c55e' },
-                  { key: 'Lost', count: funnel.lost || kpis.lostDeals || 3, val: funnelValues.lost || 80000, bg: '#f87171' },
+                  { key: 'New', count: funnel.new || 0, val: funnelValues.new || 0, bg: '#3b82f6' },
+                  { key: 'Contacted', count: funnel.contacted || 0, val: funnelValues.contacted || 0, bg: '#06b6d4' },
+                  { key: 'Qualified', count: funnel.qualified || 0, val: funnelValues.qualified || 0, bg: '#14b8a6' },
+                  { key: 'Proposal', count: funnel.proposal || 0, val: funnelValues.proposal || 0, bg: '#fb923c' },
+                  { key: 'Negotiation', count: funnel.negotiation || 0, val: funnelValues.negotiation || 0, bg: '#f97316' },
+                  { key: 'Won', count: funnel.won ?? kpis.wonDeals ?? 0, val: funnelValues.won ?? 0, bg: '#22c55e' },
+                  { key: 'Lost', count: funnel.lost ?? kpis.lostDeals ?? 0, val: funnelValues.lost ?? 0, bg: '#f87171' },
                 ].map((st) => (
                   <div
                     key={st.key}
@@ -1041,19 +1045,19 @@ export default function BusinessDevelopmentDashboard() {
               <div className="bd-conversion-stats-strip">
                 <div className="bd-conversion-stat-item">
                   <span className="bd-conv-label">Lead → Won Conversion</span>
-                  <strong className="bd-conv-val">{conversionStats.leadToWonRate || 7.3}%</strong>
+                  <strong className="bd-conv-val">{conversionStats.leadToWonRate || 0}%</strong>
                 </div>
                 <div className="bd-conversion-stat-item">
                   <span className="bd-conv-label">Avg. Conversion Time</span>
-                  <strong className="bd-conv-val">{conversionStats.avgConversionDays || 28} Days</strong>
+                  <strong className="bd-conv-val">{conversionStats.avgConversionDays || 0} Days</strong>
                 </div>
                 <div className="bd-conversion-stat-item">
                   <span className="bd-conv-label">Win Rate</span>
-                  <strong className="bd-conv-val">{conversionStats.winRate || 57}%</strong>
+                  <strong className="bd-conv-val">{conversionStats.winRate || 0}%</strong>
                 </div>
                 <div className="bd-conversion-stat-item">
                   <span className="bd-conv-label">Avg. Deal Size</span>
-                  <strong className="bd-conv-val">{formatShortINR(conversionStats.avgDealSize || 245000)}</strong>
+                  <strong className="bd-conv-val">{formatShortINR(conversionStats.avgDealSize || 0)}</strong>
                 </div>
               </div>
             </article>
@@ -1084,72 +1088,80 @@ export default function BusinessDevelopmentDashboard() {
                     </tr>
                   </thead>
                   <tbody>
-                    {displayedTodayFollowUps.map((item) => (
-                      <tr key={item.id}>
-                        <td>
-                          <strong style={{ color: '#0f172a', display: 'block' }}>{item.leadName}</strong>
-                        </td>
-                        <td style={{ color: '#475569' }}>{item.note}</td>
-                        <td style={{ textAlign: 'center', fontSize: '0.9rem' }}>
-                          {item.type === 'Meeting' ? '👥' : item.type === 'Email' ? '✉️' : item.type === 'WhatsApp' ? '💬' : '📞'}
-                        </td>
-                        <td style={{ color: '#64748b', whiteSpace: 'nowrap' }}>{item.time}</td>
-                        <td>
-                          <span
-                            className={
-                              item.status === 'Due'
-                                ? 'bd-status-pill-due'
-                                : item.status === 'Completed'
-                                ? 'bd-status-pill-completed'
-                                : 'bd-status-pill-pending'
-                            }
-                          >
-                            {item.status}
-                          </span>
-                        </td>
-                        <td style={{ textAlign: 'center' }}>
-                          <div className="bd-actions-cell-group" style={{ justifyContent: 'center' }}>
-                            {item.phone && (
-                              <a
-                                href={`tel:${item.phone}`}
-                                className="bd-action-circle-btn"
-                                title={`Call ${item.phone}`}
-                              >
-                                📞
-                              </a>
-                            )}
-                            {item.phone && (
-                              <a
-                                href={`https://wa.me/${item.phone.replace(/[^0-9]/g, '')}`}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="bd-action-circle-btn"
-                                title="WhatsApp"
-                              >
-                                💬
-                              </a>
-                            )}
-                            {item.email && (
-                              <a
-                                href={`mailto:${item.email}`}
-                                className="bd-action-circle-btn"
-                                title="Email"
-                              >
-                                ✉
-                              </a>
-                            )}
-                            <button
-                              type="button"
-                              className="bd-action-circle-btn"
-                              title="Mark Completed"
-                              onClick={() => handleOpenCompleteFollowUp(item.rawItem || item)}
-                            >
-                              ✓
-                            </button>
-                          </div>
+                    {displayedTodayFollowUps.length === 0 ? (
+                      <tr>
+                        <td colSpan="6" style={{ padding: '2rem 1rem', textAlign: 'center', color: '#94a3b8', fontSize: '0.85rem' }}>
+                          No follow-ups scheduled for today.
                         </td>
                       </tr>
-                    ))}
+                    ) : (
+                      displayedTodayFollowUps.map((item) => (
+                        <tr key={item.id}>
+                          <td>
+                            <strong style={{ color: '#0f172a', display: 'block' }}>{item.leadName}</strong>
+                          </td>
+                          <td style={{ color: '#475569' }}>{item.note}</td>
+                          <td style={{ textAlign: 'center', fontSize: '0.9rem' }}>
+                            {item.type === 'Meeting' ? '👥' : item.type === 'Email' ? '✉️' : item.type === 'WhatsApp' ? '💬' : '📞'}
+                          </td>
+                          <td style={{ color: '#64748b', whiteSpace: 'nowrap' }}>{item.time}</td>
+                          <td>
+                            <span
+                              className={
+                                item.status === 'Due'
+                                  ? 'bd-status-pill-due'
+                                  : item.status === 'Completed'
+                                  ? 'bd-status-pill-completed'
+                                  : 'bd-status-pill-pending'
+                              }
+                            >
+                              {item.status}
+                            </span>
+                          </td>
+                          <td style={{ textAlign: 'center' }}>
+                            <div className="bd-actions-cell-group" style={{ justifyContent: 'center' }}>
+                              {item.phone && (
+                                <a
+                                  href={`tel:${item.phone}`}
+                                  className="bd-action-circle-btn"
+                                  title={`Call ${item.phone}`}
+                                >
+                                  📞
+                                </a>
+                              )}
+                              {item.phone && (
+                                <a
+                                  href={`https://wa.me/${item.phone.replace(/[^0-9]/g, '')}`}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="bd-action-circle-btn"
+                                  title="WhatsApp"
+                                >
+                                  💬
+                                </a>
+                              )}
+                              {item.email && (
+                                <a
+                                  href={`mailto:${item.email}`}
+                                  className="bd-action-circle-btn"
+                                  title="Email"
+                                >
+                                  ✉
+                                </a>
+                              )}
+                              <button
+                                type="button"
+                                className="bd-action-circle-btn"
+                                title="Mark Completed"
+                                onClick={() => handleOpenCompleteFollowUp(item.rawItem || item)}
+                              >
+                                ✓
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))
+                    )}
                   </tbody>
                 </table>
               </div>
@@ -1173,60 +1185,66 @@ export default function BusinessDevelopmentDashboard() {
                 </select>
               </div>
 
-              <div className="bd-donut-flex">
-                <svg width="125" height="125" viewBox="0 0 120 120" className="bd-donut-wrap">
-                  <circle
-                    cx="60"
-                    cy="60"
-                    r="45"
-                    fill="transparent"
-                    stroke="#f1f5f9"
-                    strokeWidth="16"
-                  />
-                  {(() => {
-                    const circumference = 2 * Math.PI * 45;
-                    let accumulated = 0;
-                    return calculatedSourceItems.map((item, idx) => {
-                      const strokeDasharray = `${(item.pct / 100) * circumference} ${circumference}`;
-                      const strokeDashoffset = -((accumulated / 100) * circumference);
-                      accumulated += item.pct;
-                      return (
-                        <circle
-                          key={item.label || idx}
-                          cx="60"
-                          cy="60"
-                          r="45"
-                          fill="transparent"
-                          stroke={item.color}
-                          strokeWidth="16"
-                          strokeDasharray={strokeDasharray}
-                          strokeDashoffset={strokeDashoffset}
-                          transform="rotate(-90 60 60)"
-                          strokeLinecap="butt"
-                        />
-                      );
-                    });
-                  })()}
-                  <text x="60" y="56" textAnchor="middle" className="bd-donut-center-num">
-                    {kpis.totalLeads ?? 124}
-                  </text>
-                  <text x="60" y="72" textAnchor="middle" className="bd-donut-center-sub">
-                    Total Leads
-                  </text>
-                </svg>
-
-                <div className="bd-donut-legend-col">
-                  {calculatedSourceItems.map((s) => (
-                    <div key={s.label} className="bd-legend-item-row">
-                      <div style={{ display: 'flex', alignItems: 'center' }}>
-                        <span className="bd-legend-color-dot" style={{ backgroundColor: s.color }} />
-                        <span>{s.label}</span>
-                      </div>
-                      <strong style={{ color: '#0f172a' }}>{s.pct}%</strong>
-                    </div>
-                  ))}
+              {calculatedSourceItems.length === 0 ? (
+                <div style={{ padding: '2rem 1rem', textAlign: 'center', color: '#94a3b8', fontSize: '0.85rem' }}>
+                  No lead source data recorded yet.
                 </div>
-              </div>
+              ) : (
+                <div className="bd-donut-flex">
+                  <svg width="125" height="125" viewBox="0 0 120 120" className="bd-donut-wrap">
+                    <circle
+                      cx="60"
+                      cy="60"
+                      r="45"
+                      fill="transparent"
+                      stroke="#f1f5f9"
+                      strokeWidth="16"
+                    />
+                    {(() => {
+                      const circumference = 2 * Math.PI * 45;
+                      let accumulated = 0;
+                      return calculatedSourceItems.map((item, idx) => {
+                        const strokeDasharray = `${(item.pct / 100) * circumference} ${circumference}`;
+                        const strokeDashoffset = -((accumulated / 100) * circumference);
+                        accumulated += item.pct;
+                        return (
+                          <circle
+                            key={item.label || idx}
+                            cx="60"
+                            cy="60"
+                            r="45"
+                            fill="transparent"
+                            stroke={item.color}
+                            strokeWidth="16"
+                            strokeDasharray={strokeDasharray}
+                            strokeDashoffset={strokeDashoffset}
+                            transform="rotate(-90 60 60)"
+                            strokeLinecap="butt"
+                          />
+                        );
+                      });
+                    })()}
+                    <text x="60" y="56" textAnchor="middle" className="bd-donut-center-num">
+                      {kpis.totalLeads || 0}
+                    </text>
+                    <text x="60" y="72" textAnchor="middle" className="bd-donut-center-sub">
+                      Total Leads
+                    </text>
+                  </svg>
+
+                  <div className="bd-donut-legend-col">
+                    {calculatedSourceItems.map((s) => (
+                      <div key={s.label} className="bd-legend-item-row">
+                        <div style={{ display: 'flex', alignItems: 'center' }}>
+                          <span className="bd-legend-color-dot" style={{ backgroundColor: s.color }} />
+                          <span>{s.label}</span>
+                        </div>
+                        <strong style={{ color: '#0f172a' }}>{s.pct}%</strong>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </article>
 
             {/* Card 2: Lead Conversion Funnel */}
@@ -1244,23 +1262,29 @@ export default function BusinessDevelopmentDashboard() {
                 </select>
               </div>
 
-              <div className="bd-funnel-col">
-                {funnelTiers.map((tier) => (
-                  <div key={tier.name} className="bd-funnel-tier">
-                    <div
-                      className="bd-funnel-trapezoid"
-                      style={{
-                        width: tier.width,
-                        backgroundColor: tier.color,
-                      }}
-                    />
-                    <div className="bd-funnel-meta-text">
-                      <span>{tier.name}</span>
-                      <strong>{tier.count}</strong>
+              {funnelTiers.every((t) => t.count === 0) ? (
+                <div style={{ padding: '2rem 1rem', textAlign: 'center', color: '#94a3b8', fontSize: '0.85rem' }}>
+                  No conversion funnel data recorded yet.
+                </div>
+              ) : (
+                <div className="bd-funnel-col">
+                  {funnelTiers.map((tier) => (
+                    <div key={tier.name} className="bd-funnel-tier">
+                      <div
+                        className="bd-funnel-trapezoid"
+                        style={{
+                          width: tier.width,
+                          backgroundColor: tier.color,
+                        }}
+                      />
+                      <div className="bd-funnel-meta-text">
+                        <span>{tier.name}</span>
+                        <strong>{tier.count}</strong>
+                      </div>
                     </div>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              )}
             </article>
 
             {/* Card 3: Quotation Summary */}
@@ -1279,23 +1303,29 @@ export default function BusinessDevelopmentDashboard() {
               </div>
 
               <div className="bd-quotation-summary-list">
-                {quotationStatuses.map((st) => (
-                  <div key={st.label} className="bd-quotation-summary-row">
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                      <span
-                        style={{
-                          width: '8px',
-                          height: '8px',
-                          borderRadius: '50%',
-                          backgroundColor: st.dot,
-                          display: 'inline-block',
-                        }}
-                      />
-                      <span>{st.label}</span>
-                    </div>
-                    <strong>{st.count}</strong>
+                {quotationStatuses.every((st) => st.count === 0) ? (
+                  <div style={{ padding: '1.5rem', textAlign: 'center', color: '#94a3b8', fontSize: '0.85rem' }}>
+                    No quotations created for this period.
                   </div>
-                ))}
+                ) : (
+                  quotationStatuses.map((st) => (
+                    <div key={st.label} className="bd-quotation-summary-row">
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                        <span
+                          style={{
+                            width: '8px',
+                            height: '8px',
+                            borderRadius: '50%',
+                            backgroundColor: st.dot,
+                            display: 'inline-block',
+                          }}
+                        />
+                        <span>{st.label}</span>
+                      </div>
+                      <strong>{st.count}</strong>
+                    </div>
+                  ))
+                )}
               </div>
             </article>
 
@@ -1431,8 +1461,11 @@ export default function BusinessDevelopmentDashboard() {
                                 ? 'bd-priority-pill-high'
                                 : ld.priority === 'Low'
                                 ? 'bd-priority-pill-low'
-                                : 'bd-priority-pill-medium'
+                                : ld.priority === 'Medium'
+                                ? 'bd-priority-pill-medium'
+                                : 'bd-priority-pill-unassigned'
                             }
+                            style={ld.priority === 'Unassigned' ? { background: '#f1f5f9', color: '#64748b', border: '1px solid #cbd5e1' } : undefined}
                           >
                             {ld.priority}
                           </span>
@@ -1552,7 +1585,7 @@ export default function BusinessDevelopmentDashboard() {
                 <p style={{ fontSize: '0.85rem', color: '#64748b', marginBottom: '1rem' }}>
                   Recording completion for:{' '}
                   <strong>
-                    {selectedFollowUpForComplete.lead?.company || selectedFollowUpForComplete.lead?.name || 'Prospect'}
+                    {selectedFollowUpForComplete.lead?.company || selectedFollowUpForComplete.lead?.name || selectedFollowUpForComplete.client?.name || selectedFollowUpForComplete.client?.company || 'Unnamed Lead'}
                   </strong>
                 </p>
                 <div className="bd-form-grid">
@@ -1621,7 +1654,7 @@ export default function BusinessDevelopmentDashboard() {
                 <p style={{ fontSize: '0.85rem', color: '#64748b', marginBottom: '1rem' }}>
                   Rescheduling follow-up for:{' '}
                   <strong>
-                    {selectedFollowUpForReschedule.lead?.company || selectedFollowUpForReschedule.lead?.name || 'Prospect'}
+                    {selectedFollowUpForReschedule.lead?.company || selectedFollowUpForReschedule.lead?.name || selectedFollowUpForReschedule.client?.name || selectedFollowUpForReschedule.client?.company || 'Unnamed Lead'}
                   </strong>
                 </p>
                 <div className="bd-form-grid">

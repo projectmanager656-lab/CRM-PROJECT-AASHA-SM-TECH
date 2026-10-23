@@ -144,10 +144,17 @@ export default function BDHandoverMaster() {
       };
 
       const res = await apiClient.get('/bd/handovers', { params });
-      const data = res.data?.data || {};
-      setHandovers(data.handovers || []);
-      setTotalCount(data.total || 0);
-      setTotalPages(data.totalPages || 1);
+      const rawData = res.data?.data;
+      const list = Array.isArray(rawData)
+        ? rawData
+        : (Array.isArray(rawData?.handovers) ? rawData.handovers : []);
+      const total = typeof rawData?.total === 'number' ? rawData.total : list.length;
+      const totalPages = typeof rawData?.totalPages === 'number' && rawData.totalPages > 0
+        ? rawData.totalPages
+        : Math.max(1, Math.ceil(total / (params.limit || 15)));
+      setHandovers(list);
+      setTotalCount(total);
+      setTotalPages(totalPages);
     } catch (err) {
       console.error('Failed to load handovers:', err);
       setError(err.response?.data?.message || 'Failed to fetch handovers from MongoDB Atlas');
@@ -173,7 +180,7 @@ export default function BDHandoverMaster() {
       return;
     }
 
-    const clientName = selected.client?.company || selected.client?.name || 'Client';
+    const clientName = selected.client?.company || selected.client?.name || 'N/A';
     const clientBilling = [
       selected.client?.gstin ? `GSTIN: ${selected.client.gstin}` : '',
       selected.client?.address ? `Address: ${selected.client.address}` : '',
@@ -185,7 +192,7 @@ export default function BDHandoverMaster() {
     setFormData((prev) => ({
       ...prev,
       dealId,
-      projectName: `${clientName} - ${selected.title || 'Project Execution'}`,
+      projectName: clientName !== 'N/A' ? `${clientName} - ${selected.title || 'Project Execution'}` : (selected.title || 'Project Execution'),
       finalAmount: selected.finalValue || selected.value || '',
       currency: selected.currency || 'INR',
       scopeOfWork: selected.lead?.requirement || selected.proposal?.scopeOfWork || '',
