@@ -25,15 +25,18 @@ body {
 
 /* ── 2. Topbar & Shell Proportions (Compact, Professional) ── */
 #root :is(.admin-layout-topbar, .user-layout-topbar, .superadmin-header, .user-dashboard-shell .user-topbar) {
-  min-height: 3.85rem !important;
-  height: 3.85rem !important;
+  z-index: 300 !important;
+  min-height: 3.95rem !important;
+  height: auto !important;
   padding: 0.5rem 1.25rem !important;
   display: flex !important;
   align-items: center !important;
   justify-content: space-between !important;
-  background: #ffffff !important;
+  gap: 1rem !important;
+  background: rgba(255, 255, 255, 0.95) !important;
+  backdrop-filter: blur(8px);
   border-bottom: 1px solid #e2e8f0 !important;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.02) !important;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04) !important;
 }
 
 #root :is(.admin-layout-title h1, .user-layout-title h1, .superadmin-header h1) {
@@ -45,28 +48,69 @@ body {
 }
 
 #root :is(.admin-search-box, .user-search-box, .superadmin-search) {
-  min-height: 2.25rem !important;
-  height: 2.25rem !important;
-  max-width: 420px !important;
+  min-height: 2.35rem !important;
+  height: 2.35rem !important;
+  flex: 1 1 280px !important;
+  width: clamp(280px, 34vw, 540px) !important;
+  max-width: 580px !important;
   padding: 0.35rem 0.85rem !important;
-  border-radius: 8px !important;
+  border-radius: 10px !important;
   background: #f8fafc !important;
   border: 1px solid #e2e8f0 !important;
   font-size: 0.84rem !important;
   color: #0f172a !important;
-  transition: all 0.18s ease !important;
+  transition: all 0.22s cubic-bezier(0.22, 1, 0.36, 1) !important;
 }
 
 #root :is(.admin-search-box:focus-within, .user-search-box:focus-within, .superadmin-search:focus-within) {
+  width: clamp(310px, 38vw, 590px) !important;
+  max-width: 620px !important;
   border-color: #ea580c !important;
   background: #ffffff !important;
-  box-shadow: 0 0 0 2px rgba(234, 88, 12, 0.12) !important;
+  box-shadow: 0 0 0 3px rgba(234, 88, 12, 0.13) !important;
+}
+
+#root :is(.admin-search-box:focus-within svg, .user-search-box:focus-within svg, .superadmin-search:focus-within .crm-search-icon) {
+  color: #ea580c !important;
+  transform: scale(1.06);
+}
+
+.crm-search-icon {
+  width: 16px;
+  height: 16px;
+  min-width: 16px;
+  color: #94a3b8;
+  transition: color 0.18s ease, transform 0.18s ease;
+}
+
+.crm-search-clear {
+  border: none;
+  background: #e2e8f0;
+  color: #475569;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  font-size: 0.8rem;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.15s ease, color 0.15s ease, transform 0.15s ease;
+}
+
+.crm-search-clear:hover {
+  background: #cbd5e1;
+  color: #0f172a;
+  transform: scale(1.08);
 }
 
 #root :is(.admin-top-icon, .user-top-icon, .header-icon-button) {
-  width: 2.25rem !important;
-  height: 2.25rem !important;
-  border-radius: 8px !important;
+  position: relative !important;
+  width: 2.35rem !important;
+  height: 2.35rem !important;
+  border-radius: 10px !important;
   font-size: 0.95rem !important;
   border: 1px solid #e2e8f0 !important;
   background: #ffffff !important;
@@ -74,13 +118,288 @@ body {
   display: inline-flex !important;
   align-items: center !important;
   justify-content: center !important;
-  transition: all 0.18s ease !important;
+  transition: all 0.2s cubic-bezier(0.22, 1, 0.36, 1) !important;
 }
 
 #root :is(.admin-top-icon:hover, .user-top-icon:hover, .header-icon-button:hover) {
-  background: #f1f5f9 !important;
+  background: #fffaf7 !important;
+  border-color: rgba(234, 88, 12, 0.35) !important;
   color: #0f172a !important;
-  transform: translateY(-1px) !important;
+  transform: translateY(-1.5px) !important;
+  box-shadow: 0 4px 10px rgba(15, 23, 42, 0.06) !important;
+}
+
+#root :is(.admin-top-icon:active, .user-top-icon:active, .header-icon-button:active) {
+  transform: translateY(0) scale(0.97) !important;
+}
+
+@keyframes crmDropdownIn {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes crmBadgePulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.45);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(220, 38, 38, 0);
+  }
+}
+
+@keyframes crmBellRing {
+  0%, 100% { transform: rotate(0deg); }
+  20% { transform: rotate(12deg); }
+  40% { transform: rotate(-10deg); }
+  60% { transform: rotate(6deg); }
+  80% { transform: rotate(-4deg); }
+}
+
+.crm-bell-btn:hover .crm-bell-svg {
+  animation: crmBellRing 0.55s ease;
+  color: #ea580c;
+}
+
+.notification-badge,
+.crm-badge-pulse {
+  animation: crmBadgePulse 2.2s infinite ease-in-out;
+}
+
+.notification-badge {
+  position: absolute;
+  top: -6px;
+  right: -5px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #dc2626;
+  color: #ffffff;
+  border: 2px solid #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.65rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+/* Shared Topbar Profile Dropdown Helpers */
+.topbar-dropdown-header {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.55rem 0.65rem;
+}
+
+.topbar-dropdown-identity {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.topbar-dropdown-identity strong {
+  font-size: 0.87rem;
+  font-weight: 700;
+  color: #0f172a;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dropdown-email {
+  font-size: 0.72rem;
+  color: #64748b;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 0.08rem;
+}
+
+.dropdown-role-pill {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  margin-top: 0.35rem;
+  padding: 0.14rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  background: rgba(234, 88, 12, 0.1);
+  color: #c2410c;
+}
+
+.topbar-dropdown-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.52rem 0.65rem;
+  border: none;
+  background: transparent;
+  border-radius: 8px;
+  cursor: pointer;
+  color: #334155;
+  font-size: 0.83rem;
+  font-weight: 500;
+  text-align: left;
+  transition: background 0.16s ease, color 0.16s ease, transform 0.16s ease;
+}
+
+.topbar-dropdown-item:hover {
+  background: #f8fafc;
+  color: #0f172a;
+  transform: translateX(2px);
+}
+
+.topbar-dropdown-item svg {
+  width: 15px;
+  height: 15px;
+  color: #64748b;
+  flex-shrink: 0;
+}
+
+.topbar-dropdown-item:hover svg {
+  color: #ea580c;
+}
+
+/* Shared Notification & Message Dropdown Menu */
+.header-dropdown-menu {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  width: 320px;
+  max-width: calc(100vw - 2rem);
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  box-shadow: 0 16px 36px -6px rgba(15, 23, 42, 0.16), 0 4px 12px rgba(15, 23, 42, 0.06);
+  z-index: 9999;
+  overflow: hidden;
+  animation: crmDropdownIn 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+  transform-origin: top right;
+}
+
+.header-dropdown-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.75rem 0.95rem;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.header-dropdown-header h4 {
+  margin: 0;
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.header-dropdown-header .text-button {
+  background: none;
+  border: none;
+  color: #ea580c;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.header-dropdown-body {
+  max-height: 300px;
+  overflow-y: auto;
+}
+
+.header-dropdown-empty {
+  padding: 1.5rem 1rem;
+  text-align: center;
+  font-size: 0.82rem;
+  color: #64748b;
+}
+
+.header-dropdown-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.65rem;
+  padding: 0.72rem 0.95rem;
+  border-bottom: 1px solid #f8fafc;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.header-dropdown-item:hover {
+  background: #f8fafc;
+}
+
+.header-dropdown-item.unread {
+  background: #fff7ed;
+}
+
+.header-dropdown-item-content {
+  min-width: 0;
+  flex: 1;
+}
+
+.header-dropdown-item .item-title {
+  margin: 0;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.header-dropdown-item .item-desc {
+  margin: 0.18rem 0;
+  font-size: 0.75rem;
+  color: #64748b;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.header-dropdown-item .item-time {
+  font-size: 0.68rem;
+  color: #94a3b8;
+}
+
+.header-dropdown-footer {
+  padding: 0.6rem 0.95rem;
+  border-top: 1px solid #f1f5f9;
+  text-align: center;
+  background: #f8fafc;
+}
+
+.header-dropdown-footer .text-button {
+  background: none;
+  border: none;
+  color: #ea580c;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+@media (max-width: 760px) {
+  #root :is(.admin-search-box, .user-search-box, .superadmin-search) {
+    flex: 1 1 100% !important;
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+
+  .header-dropdown-menu {
+    position: fixed;
+    top: auto;
+    left: 1rem;
+    right: 1rem;
+    width: auto;
+    max-width: none;
+  }
 }
 
 /* ── 3. Page Container & Smooth Entrance Animation ── */

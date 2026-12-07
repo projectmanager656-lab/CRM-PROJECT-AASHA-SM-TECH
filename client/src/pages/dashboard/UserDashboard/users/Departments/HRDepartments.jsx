@@ -17,7 +17,7 @@ const formatDate = (val) => {
   }
 };
 
-export default function HRDepartments() {
+export default function HRDepartments({ Layout = UserLayout }) {
   const [departments, setDepartments] = useState([]);
   const [employees, setEmployees] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -55,8 +55,10 @@ export default function HRDepartments() {
         apiClient.get('/admin/departments').catch(() => apiClient.get('/departments')),
         apiClient.get('/users').catch(() => ({ data: { data: [] } })),
       ]);
-      setDepartments(deptRes.data?.data || []);
-      setEmployees(empRes.data?.data || []);
+      const rawDepts = deptRes.data?.data?.departments || deptRes.data?.data || [];
+      const rawEmps = empRes.data?.data?.users || empRes.data?.data || [];
+      setDepartments(Array.isArray(rawDepts) ? rawDepts : []);
+      setEmployees(Array.isArray(rawEmps) ? rawEmps : []);
     } catch (err) {
       setError(err.response?.data?.message || 'Unable to load department data.');
     } finally {
@@ -100,8 +102,8 @@ export default function HRDepartments() {
         typeof mgrRef === 'object' && mgrRef !== null
           ? mgrRef.email
           : typeof mgrRef === 'string' && mgrRef.includes('@')
-          ? mgrRef
-          : null;
+            ? mgrRef
+            : null;
 
       if (mgrId) {
         empMatch = employees.find((e) => String(e._id || e.id) === String(mgrId));
@@ -393,7 +395,7 @@ export default function HRDepartments() {
   };
 
   return (
-    <UserLayout pageTitle="Department Management">
+    <Layout pageTitle="Department Management">
       <div className="hr-dept-container">
         {/* Header */}
         <div className="hr-dept-header">
@@ -418,8 +420,8 @@ export default function HRDepartments() {
           </button>
         </div>
 
-        {/* 1. Dynamic Stats Grid (3 KPI cards kept exactly as existing page) */}
-        <div className="hr-emp-stats-grid">
+        {/* 1. Dynamic Stats Grid (3 KPI cards spanning full desktop width) */}
+        <div className="hr-emp-stats-grid hr-dept-stats-grid">
           <div className="hr-emp-stat-card blue">
             <div className="hr-emp-stat-icon">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -546,7 +548,7 @@ export default function HRDepartments() {
                     <th>Manager Phone</th>
                     <th>Employee Count</th>
                     <th>Status</th>
-                    <th>Actions</th>
+                    <th style={{ textAlign: 'center', minWidth: '220px', width: '220px', whiteSpace: 'nowrap' }}>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -626,12 +628,31 @@ export default function HRDepartments() {
                             {dept.status || 'Active'}
                           </span>
                         </td>
-                        <td>
-                          <div className="hr-emp-actions">
+                        <td style={{ textAlign: 'center', whiteSpace: 'nowrap', minWidth: '220px', width: '220px' }}>
+                          <div
+                            className="hr-dept-actions-row hr-emp-actions-row hr-emp-actions"
+                            style={{
+                              display: 'inline-flex',
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              gap: '8px',
+                              flexWrap: 'nowrap',
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
                             <button
                               type="button"
                               className="hr-emp-action-btn view"
                               onClick={() => setViewDept(dept)}
+                              data-tooltip="View Department Details"
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                flex: '0 0 auto',
+                                whiteSpace: 'nowrap',
+                              }}
                             >
                               View
                             </button>
@@ -639,15 +660,30 @@ export default function HRDepartments() {
                               type="button"
                               className="hr-emp-action-btn edit"
                               onClick={() => handleOpenEdit(dept)}
+                              data-tooltip="Edit Department"
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                flex: '0 0 auto',
+                                whiteSpace: 'nowrap',
+                              }}
                             >
                               Edit
                             </button>
                             {dept._id && (
                               <button
                                 type="button"
-                                className="hr-emp-action-btn view"
-                                style={{ background: '#fee2e2', color: '#dc2626', borderColor: '#fecaca' }}
+                                className="hr-emp-action-btn delete"
                                 onClick={() => handleDeleteDept(dept)}
+                                data-tooltip="Delete Department"
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  flex: '0 0 auto',
+                                  whiteSpace: 'nowrap',
+                                }}
                               >
                                 Delete
                               </button>
@@ -1108,6 +1144,6 @@ export default function HRDepartments() {
           </div>
         )}
       </div>
-    </UserLayout>
+    </Layout>
   );
 }

@@ -32,7 +32,7 @@ const generateEmployeeId = () => {
   return `EMP-${randomNum}`;
 };
 
-export default function HREmployees() {
+export default function HREmployees({ Layout = UserLayout }) {
   const [employees, setEmployees] = useState([]);
   const [departments, setDepartments] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -151,8 +151,10 @@ export default function HREmployees() {
           .catch(() => apiClient.get('/admin/departments'))
           .catch(() => ({ data: { data: [] } })),
       ]);
-      setEmployees(usersRes.data?.data || []);
-      setDepartments(deptsRes.data?.data || []);
+      const rawUsers = usersRes.data?.data?.users || usersRes.data?.data || [];
+      const rawDepts = deptsRes.data?.data?.departments || deptsRes.data?.data || [];
+      setEmployees(Array.isArray(rawUsers) ? rawUsers : []);
+      setDepartments(Array.isArray(rawDepts) ? rawDepts : []);
     } catch (err) {
       setError(err.response?.data?.message || 'Unable to load employee records.');
     } finally {
@@ -579,7 +581,7 @@ export default function HREmployees() {
   };
 
   return (
-    <UserLayout pageTitle="Employee Management">
+    <Layout pageTitle="Employee Management">
       <div className="hr-emp-container">
         {/* Header */}
         <div className="hr-emp-header">
@@ -915,7 +917,7 @@ export default function HREmployees() {
                     <th>Reporting Manager</th>
                     <th>Work Location</th>
                     <th>Status</th>
-                    <th style={{ textAlign: 'center' }}>Actions</th>
+                    <th style={{ textAlign: 'center', minWidth: '240px', width: '240px' }}>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -980,14 +982,27 @@ export default function HREmployees() {
                             {statusLabel}
                           </span>
                         </td>
-                        <td>
+                        <td style={{ textAlign: 'center', whiteSpace: 'nowrap', minWidth: '240px', width: '240px' }}>
                           {/* Compact, Single-Row Horizontal Actions */}
-                          <div className="hr-emp-actions-row">
+                          <div
+                            className="hr-emp-actions-row"
+                            style={{
+                              display: 'inline-flex',
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              gap: '6px',
+                              flexWrap: 'nowrap',
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
                             <button
                               type="button"
                               className="hr-emp-action-btn view"
                               onClick={() => handleOpenView(emp)}
+                              data-tooltip="View 360° Profile"
                               title="View 360° Profile"
+                              style={{ flex: '0 0 auto', whiteSpace: 'nowrap' }}
                             >
                               360° Profile
                             </button>
@@ -995,7 +1010,9 @@ export default function HREmployees() {
                               type="button"
                               className="hr-emp-action-btn transfer"
                               onClick={() => handleOpenTransfer(emp)}
+                              data-tooltip="Transfer or Promote"
                               title="Transfer or Promote"
+                              style={{ flex: '0 0 auto', whiteSpace: 'nowrap' }}
                             >
                               Transfer
                             </button>
@@ -1003,7 +1020,9 @@ export default function HREmployees() {
                               type="button"
                               className="hr-emp-action-btn status"
                               onClick={() => handleOpenStatus(emp)}
+                              data-tooltip="Update Status"
                               title="Update Status"
+                              style={{ flex: '0 0 auto', whiteSpace: 'nowrap' }}
                             >
                               Status
                             </button>
@@ -1011,7 +1030,9 @@ export default function HREmployees() {
                               type="button"
                               className="hr-emp-action-btn edit"
                               onClick={() => handleOpenEdit(emp)}
+                              data-tooltip="Quick Edit Profile"
                               title="Quick Edit Profile"
+                              style={{ flex: '0 0 auto', whiteSpace: 'nowrap' }}
                             >
                               Edit
                             </button>
@@ -2590,6 +2611,6 @@ export default function HREmployees() {
           document.body
         )}
       </div>
-    </UserLayout>
+    </Layout>
   );
 }

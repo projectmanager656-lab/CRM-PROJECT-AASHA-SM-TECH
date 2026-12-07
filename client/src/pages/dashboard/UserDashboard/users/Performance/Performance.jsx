@@ -20,7 +20,7 @@ const formatDate = (val) => {
   }
 };
 
-const OFFICIAL_DEPARTMENTS = ['HR', 'Finance', 'Business Development', 'Digital Marketing', 'Video Editor', 'Tech'];
+const OFFICIAL_DEPARTMENTS = ['HR', 'Finance', 'Business Development', 'Digital Marketing', 'Video Editor', 'Tech', 'IT'];
 const REVIEW_CYCLES = ['Q1 2026', 'Q2 2026', 'Q3 2026', 'Q4 2026', 'Annual 2026'];
 
 export default function Performance() {

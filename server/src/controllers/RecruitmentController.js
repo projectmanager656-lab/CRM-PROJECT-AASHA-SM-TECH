@@ -78,7 +78,7 @@ export const RecruitmentController = {
 
     // Department breakdown
     const deptStats = {};
-    const OFFICIAL_DEPTS = ['HR', 'Finance', 'Business Development', 'Digital Marketing', 'Video Editor', 'Tech'];
+    const OFFICIAL_DEPTS = ['HR', 'Finance', 'Business Development', 'Digital Marketing', 'Video Editor', 'Tech', 'IT'];
     OFFICIAL_DEPTS.forEach((d) => {
       deptStats[d] = { openJobs: 0, applicants: 0, hired: 0 };
     });

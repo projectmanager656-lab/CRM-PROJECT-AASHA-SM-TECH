@@ -17,7 +17,7 @@ const ASSET_CATEGORIES = [
 
 const ASSET_CONDITIONS = ['New', 'Good', 'Fair', 'Damaged', 'Needs Repair'];
 
-const OFFICIAL_DEPARTMENTS = ['HR', 'Finance', 'Business Development', 'Digital Marketing', 'Video Editor', 'Tech'];
+const OFFICIAL_DEPARTMENTS = ['HR', 'Finance', 'Business Development', 'Digital Marketing', 'Video Editor', 'Tech', 'IT'];
 
 const initialsFor = (firstName, lastName, email) => {
   if (firstName && lastName) return `${firstName[0]}${lastName[0]}`.toUpperCase();

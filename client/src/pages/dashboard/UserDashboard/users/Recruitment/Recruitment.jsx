@@ -53,7 +53,7 @@ const getBase64ImageFromUrl = (url) => {
   });
 };
 
-const OFFICIAL_DEPARTMENTS = ['HR', 'Finance', 'Business Development', 'Digital Marketing', 'Video Editor', 'Tech'];
+const OFFICIAL_DEPARTMENTS = ['HR', 'Finance', 'Business Development', 'Digital Marketing', 'Video Editor', 'Tech', 'IT'];
 const PIPELINE_MAIN_STAGES = ['Applied', 'Screening', 'Shortlisted', 'Assessment', 'Interview', 'Technical Round', 'Final / HR Round', 'Selected', 'Offer', 'Hired'];
 const PIPELINE_TERMINAL_STAGES = ['Rejected', 'Withdrawn', 'On Hold'];
 const ALL_PIPELINE_STAGES = [...PIPELINE_MAIN_STAGES, ...PIPELINE_TERMINAL_STAGES];

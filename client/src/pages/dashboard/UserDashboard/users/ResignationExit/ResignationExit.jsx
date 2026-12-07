@@ -22,7 +22,7 @@ const formatCurrency = (val) => {
   return `₹${num.toLocaleString('en-IN')}`;
 };
 
-const OFFICIAL_DEPARTMENTS = ['HR', 'Finance', 'Business Development', 'Digital Marketing', 'Video Editor', 'Tech'];
+const OFFICIAL_DEPARTMENTS = ['HR', 'Finance', 'Business Development', 'Digital Marketing', 'Video Editor', 'Tech', 'IT'];
 
 export default function ResignationExit() {
   const { user } = useContext(AppContext);

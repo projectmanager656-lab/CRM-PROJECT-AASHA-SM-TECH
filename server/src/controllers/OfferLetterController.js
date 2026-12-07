@@ -519,13 +519,14 @@ export const OfferLetterController = {
     const nameParts = candidate.name.split(' ');
     const firstName = nameParts[0] || 'Employee';
     const rawDept = offer.department || candidate.department || 'Tech';
-    const validDepts = ['HR', 'Finance', 'Business Development', 'Digital Marketing', 'Video Editor', 'Tech'];
+    const validDepts = ['HR', 'Finance', 'Business Development', 'Digital Marketing', 'Video Editor', 'Tech', 'IT'];
     let department = 'Tech';
     if (validDepts.includes(rawDept)) {
       department = rawDept;
     } else {
       const lower = rawDept.toLowerCase();
-      if (lower.includes('tech') || lower.includes('eng') || lower.includes('dev') || lower.includes('software')) department = 'Tech';
+      if (lower.includes('it') || lower.includes('information tech')) department = 'IT';
+      else if (lower.includes('tech') || lower.includes('eng') || lower.includes('dev') || lower.includes('software')) department = 'Tech';
       else if (lower.includes('hr') || lower.includes('people') || lower.includes('talent')) department = 'HR';
       else if (lower.includes('fin') || lower.includes('acc')) department = 'Finance';
       else if (lower.includes('market') || lower.includes('seo')) department = 'Digital Marketing';

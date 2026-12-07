@@ -111,14 +111,20 @@ export default function HRDashboard() {
     Promise.allSettled(requests).then((results) => {
       if (!active) return;
 
-      const getData = (res) => (res.status === 'fulfilled' && res.value?.data?.data ? res.value.data.data : []);
+      const getData = (res, key) => {
+        if (res.status !== 'fulfilled') return [];
+        const d = res.value?.data?.data !== undefined ? res.value.data.data : res.value?.data;
+        if (Array.isArray(d)) return d;
+        if (key && Array.isArray(d?.[key])) return d[key];
+        return [];
+      };
 
-      setEmployees(getData(results[0]));
-      setDepartments(getData(results[1]));
-      setTodayAttendance(getData(results[2]));
-      setLeaveRequests(getData(results[3]));
-      setPayrollRecords(getData(results[4]));
-      setNotifications(getData(results[5]));
+      setEmployees(getData(results[0], 'users'));
+      setDepartments(getData(results[1], 'departments'));
+      setTodayAttendance(getData(results[2], 'attendance'));
+      setLeaveRequests(getData(results[3], 'leaves'));
+      setPayrollRecords(getData(results[4], 'payrolls'));
+      setNotifications(getData(results[5], 'notifications'));
       setLoading(false);
     });
 
@@ -141,10 +147,17 @@ export default function HRDashboard() {
 
   const totalEmployeesCount = activeEmployees.length;
 
-  // 2. Present Today from real attendance records
+  // 2. Present Today from real attendance records (strictly filtered to today's date)
+  const todayAttendanceFiltered = useMemo(() => {
+    return todayAttendance.filter((a) => {
+      const recDate = String(a?.date || a?.checkIn || a?.createdAt || '').slice(0, 10);
+      return !recDate || recDate === todayDateStr;
+    });
+  }, [todayAttendance, todayDateStr]);
+
   const presentCount = useMemo(() => {
-    return todayAttendance.filter((a) => a.status === 'Present' || a.status === 'Late' || a.status === 'Half Day').length;
-  }, [todayAttendance]);
+    return todayAttendanceFiltered.filter((a) => a.status === 'Present' || a.status === 'Late' || a.status === 'Half Day').length;
+  }, [todayAttendanceFiltered]);
 
   // 3. On Leave Today from approved leave requests
   const onLeaveCount = useMemo(() => {
@@ -158,10 +171,10 @@ export default function HRDashboard() {
 
   // 4. Absent Today
   const explicitAbsentCount = useMemo(() => {
-    return todayAttendance.filter((a) => a.status === 'Absent').length;
-  }, [todayAttendance]);
+    return todayAttendanceFiltered.filter((a) => a.status === 'Absent').length;
+  }, [todayAttendanceFiltered]);
 
-  const hasAttendanceRecordsToday = todayAttendance.length > 0 || onLeaveCount > 0;
+  const hasAttendanceRecordsToday = todayAttendanceFiltered.length > 0 || onLeaveCount > 0;
   const absentCount = hasAttendanceRecordsToday ? explicitAbsentCount : 0;
 
   // 5. Percentages calculated dynamically
@@ -193,8 +206,9 @@ export default function HRDashboard() {
   // Department Headcount Data for Bar Chart
   const departmentHeadcounts = useMemo(() => {
     const deptMap = {};
-    const standardDepts = ['HR', 'Finance', 'Business Development', 'Digital Marketing', 'Video Editor', 'Tech'];
-    const allDeptNames = standardDepts;
+    const standardDepts = ['HR', 'Finance', 'Business Development', 'Digital Marketing', 'Video Editor', 'Tech', 'IT'];
+    const dbDeptNames = (departments || []).map((d) => (typeof d === 'string' ? d : d?.name)).filter(Boolean);
+    const allDeptNames = Array.from(new Set([...standardDepts, ...dbDeptNames]));
 
     allDeptNames.forEach((name) => {
       deptMap[name] = 0;
@@ -202,8 +216,8 @@ export default function HRDashboard() {
 
     activeEmployees.forEach((emp) => {
       const dept = emp.jobDetails?.department || emp.department;
-      if (dept && deptMap[dept] !== undefined) {
-        deptMap[dept] += 1;
+      if (dept) {
+        deptMap[dept] = (deptMap[dept] || 0) + 1;
       }
     });
 
@@ -211,7 +225,7 @@ export default function HRDashboard() {
       name: dept,
       count,
     }));
-  }, [activeEmployees]);
+  }, [activeEmployees, departments]);
 
   const maxDeptCount = Math.max(...departmentHeadcounts.map((d) => d.count), 1);
 

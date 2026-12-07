@@ -5,7 +5,7 @@ import apiClient from '../../../../../services/apiClient';
 import UserLayout from '../components/UserLayout';
 import './HRReports.css';
 
-const OFFICIAL_DEPARTMENTS = ['All', 'HR', 'Finance', 'Business Development', 'Digital Marketing', 'Video Editor', 'Tech'];
+const OFFICIAL_DEPARTMENTS = ['All', 'HR', 'Finance', 'Business Development', 'Digital Marketing', 'Video Editor', 'Tech', 'IT'];
 
 const formatDate = (val) => {
   if (!val) return '—';

@@ -59,7 +59,7 @@ const getExpiryClassification = (expiryDate) => {
   return { label: 'Valid', status: 'valid', className: 'expiry-valid' };
 };
 
-export default function Documents() {
+export default function Documents({ Layout = UserLayout }) {
   // Data States
   const [documents, setDocuments] = useState([]);
   const [employees, setEmployees] = useState([]);
@@ -203,15 +203,17 @@ export default function Documents() {
       }
 
       // Filter active employees
-      const activeEmps = (empRes.data?.data || []).filter(
+      const rawEmps = empRes.data?.data?.users || empRes.data?.data || [];
+      const activeEmps = (Array.isArray(rawEmps) ? rawEmps : []).filter(
         (u) => u.role === 'employee' && u.isActive !== false && u.employmentStatus !== 'Exited' && u.employmentStatus !== 'Terminated'
       );
       setEmployees(activeEmps);
 
       // Extract unique departments
-      const loadedDepts = (deptRes.data?.data || []).map((d) => (typeof d === 'string' ? d : d.name)).filter(Boolean);
+      const rawDepts = deptRes.data?.data?.departments || deptRes.data?.data || [];
+      const loadedDepts = (Array.isArray(rawDepts) ? rawDepts : []).map((d) => (typeof d === 'string' ? d : d.name)).filter(Boolean);
       const empDepts = Array.from(new Set(activeEmps.map((e) => e.department || e.jobDetails?.department).filter(Boolean)));
-      const combinedDepts = Array.from(new Set([...loadedDepts, ...empDepts, 'Tech', 'HR', 'Finance', 'Business Development', 'Digital Marketing', 'Video Editor']));
+      const combinedDepts = Array.from(new Set([...loadedDepts, ...empDepts, 'Tech', 'IT', 'HR', 'Finance', 'Business Development', 'Digital Marketing', 'Video Editor']));
       setDepartments(combinedDepts);
 
       // Default selected employee in upload form if empty
@@ -611,7 +613,7 @@ export default function Documents() {
   };
 
   return (
-    <UserLayout pageTitle="Document Management">
+    <Layout pageTitle="Document Management">
       <div className="doc-container">
         {/* ─── Top Header Section ─── */}
         <div className="doc-header-area">
@@ -1766,6 +1768,6 @@ export default function Documents() {
           </div>
         )}
       </div>
-    </UserLayout>
+    </Layout>
   );
 }

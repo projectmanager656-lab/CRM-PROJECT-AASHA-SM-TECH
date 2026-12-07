@@ -101,18 +101,25 @@ export default function HRProjectAllocation() {
     setError('');
     try {
       const [projectsRes, clientsRes, usersRes, deptsRes, tasksRes] = await Promise.all([
-        apiClient.get('/projects').catch(() => ({ data: { data: [] } })),
+        apiClient.get('/projects?limit=500').catch(() => ({ data: { data: [] } })),
         apiClient.get('/clients').catch(() => ({ data: { data: [] } })),
         apiClient.get('/users').catch(() => ({ data: { data: [] } })),
         apiClient.get('/admin/departments').catch(() => apiClient.get('/departments')).catch(() => ({ data: { data: [] } })),
-        apiClient.get('/tasks').catch(() => ({ data: { data: [] } })),
+        apiClient.get('/tasks?limit=500').catch(() => ({ data: { data: [] } })),
       ]);
 
-      setProjects(projectsRes.data?.data || []);
-      setClients(clientsRes.data?.data || []);
-      setEmployees(usersRes.data?.data || []);
-      setDepartments(deptsRes.data?.data || []);
-      setTasks(tasksRes.data?.data || []);
+      const unpack = (res, key) => {
+        const d = res?.data?.data !== undefined ? res.data.data : res?.data;
+        if (Array.isArray(d)) return d;
+        if (key && Array.isArray(d?.[key])) return d[key];
+        return [];
+      };
+
+      setProjects(unpack(projectsRes, 'projects'));
+      setClients(unpack(clientsRes, 'clients'));
+      setEmployees(unpack(usersRes, 'users'));
+      setDepartments(unpack(deptsRes, 'departments'));
+      setTasks(unpack(tasksRes, 'tasks'));
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to load project allocation data.');
     } finally {
