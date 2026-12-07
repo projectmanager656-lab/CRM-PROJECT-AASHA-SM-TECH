@@ -38,8 +38,8 @@ export class ApiResponse {
 }
 
 // Factory functions for common responses
-export const successResponse = (data, message = API_RESPONSE_MESSAGES.SUCCESS) => {
-  return new ApiResponse(HTTP_STATUS_CODES.OK, data, message);
+export const successResponse = (data, message = API_RESPONSE_MESSAGES.SUCCESS, meta = null) => {
+  return new ApiResponse(HTTP_STATUS_CODES.OK, data, message, meta);
 };
 
 export const createdResponse = (data, message = API_RESPONSE_MESSAGES.CREATED) => {

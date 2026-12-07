@@ -32,21 +32,32 @@ import accessManagementRoutes from './accessManagement.routes.js';
 import expenseRoutes from './expense.routes.js';
 import hrSupportRoutes from './hrSupport.routes.js';
 import financeRoutes from './finance.routes.js';
+import { getMaskedDbInfo } from '../config/database.js';
+import { requireDbConnection } from '../middleware/dbCheck.middleware.js';
 
 const router = Router();
 
 // Health check endpoint
 router.get('/health', asyncHandler((req, res) => {
+  const dbInfo = getMaskedDbInfo();
   const healthStatus = {
-    status: 'operational',
+    status: dbInfo.state === 'connected' ? 'operational' : 'degraded',
     timestamp: new Date().toISOString(),
     uptime: process.uptime(),
     environment: process.env.NODE_ENV || 'development',
     version: '1.0.0',
+    database: {
+      status: dbInfo.state,
+      name: dbInfo.databaseName,
+      cluster: dbInfo.clusterHost,
+    },
   };
 
   res.json(successResponse(healthStatus, 'API is running'));
 }));
+
+// Guard all data-driven routes to ensure database is connected before processing
+router.use(requireDbConnection);
 
 // Authentication routes
 router.use('/auth', authRoutes);

@@ -24,7 +24,7 @@ export class AuthService {
     const Model = this.getModel(role);
 
     if (role === 'employee') {
-      const OFFICIAL_DEPARTMENTS = ['HR', 'Sales', 'Business Development', 'Finance', 'Tech', 'Non-Tech'];
+      const OFFICIAL_DEPARTMENTS = ['HR', 'Sales', 'Business Development', 'Finance', 'Tech', 'IT', 'Information Technology', 'Digital Marketing', 'Video Editor', 'Non-Tech'];
       const selectedDepartment = String(department || '').trim();
       if (!selectedDepartment) throw createValidationError('Department is required');
       if (!OFFICIAL_DEPARTMENTS.includes(selectedDepartment)) throw createValidationError('Please select a valid official department');
@@ -54,7 +54,7 @@ export class AuthService {
   }
 
   // Login user
-  static async login(email, password, role) {
+  static async login(email, password, role = 'employee') {
     // Validate email and password provided
     if (!email || !password) {
       throw createValidationError('Email and password are required');
@@ -63,9 +63,22 @@ export class AuthService {
     // Normalize email before lookup to match registration behavior
     const normalizedEmail = String(email || '').trim().toLowerCase();
 
-    // Find user and include password (normally excluded)
-    const Model = this.getModel(role);
-    const user = await Model.findOne({ email: normalizedEmail }).select('+password');
+    // Find user across account models (check primary requested model first, then fallbacks)
+    let user = null;
+    let effectiveRole = role;
+    const primaryModel = accountModels[role] || User;
+    user = await primaryModel.findOne({ email: normalizedEmail }).select('+password');
+
+    if (!user) {
+      for (const [r, Model] of Object.entries(accountModels)) {
+        if (Model === primaryModel) continue;
+        user = await Model.findOne({ email: normalizedEmail }).select('+password');
+        if (user) {
+          effectiveRole = r;
+          break;
+        }
+      }
+    }
 
     if (!user) {
       throw createUnauthorizedError('Invalid credentials');
@@ -82,12 +95,14 @@ export class AuthService {
       throw createUnauthorizedError('Invalid credentials');
     }
 
-    // Update last login
-    user.lastLogin = new Date();
-    await user.save();
+    // Update last login safely
+    try {
+      user.lastLogin = new Date();
+      await user.save({ validateBeforeSave: false });
+    } catch (_saveErr) {}
 
     // Generate JWT token
-    const token = this.generateToken(user._id, user.email, user.role, user.department || '');
+    const token = this.generateToken(user._id, user.email, user.role || effectiveRole, user.department || '');
 
     // Return user and token (without password)
     return {

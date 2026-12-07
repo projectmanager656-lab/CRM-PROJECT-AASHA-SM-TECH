@@ -721,46 +721,6 @@ export default function FinanceDashboard() {
           </div>
         </div>
 
-        {/* Horizontal Navigation Tabs with Accessible Scroll Controls */}
-        <div className="fin-tabs-nav-wrapper">
-          <button
-            type="button"
-            className="fin-tabs-scroll-btn left"
-            onClick={() => scrollTabs('left')}
-            aria-label="Scroll tabs left"
-            title="Scroll tabs left"
-          >
-            ‹
-          </button>
-          <div className="fin-tabs-bar" ref={tabsBarRef} role="tablist" aria-label="Finance navigation tabs">
-            {tabs.map((t) => (
-              <button
-                key={t.id}
-                role="tab"
-                id={`tab-${t.id}`}
-                aria-selected={activeTab === t.id}
-                aria-controls={`panel-${t.id}`}
-                tabIndex={activeTab === t.id ? 0 : -1}
-                className={`fin-tab-btn ${activeTab === t.id ? 'active' : ''}`}
-                onClick={() => handleTabChange(t.id)}
-              >
-                <span className="fin-tab-icon">{t.icon}</span>
-                <span>{t.label}</span>
-                {t.count > 0 && <span className="fin-tab-badge">{t.count}</span>}
-              </button>
-            ))}
-          </div>
-          <button
-            type="button"
-            className="fin-tabs-scroll-btn right"
-            onClick={() => scrollTabs('right')}
-            aria-label="Scroll tabs right"
-            title="Scroll tabs right"
-          >
-            ›
-          </button>
-        </div>
-
         {/* TAB CONTENT: 1. OVERVIEW (DASHBOARD) */}
         {activeTab === 'overview' && (
           <>

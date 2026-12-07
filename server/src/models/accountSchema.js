@@ -12,6 +12,7 @@ export const createAccountSchema = (role) => {
     rbacRoleKey: { type: String, default: '', lowercase: true, trim: true, index: true },
     isActive: { type: Boolean, default: true },
     lastLogin: { type: Date, default: null },
+    sessionRevokedAt: { type: Date, default: null },
   }, { timestamps: true });
   schema.pre('save', async function (next) {
     if (!this.isModified('password')) return next();
