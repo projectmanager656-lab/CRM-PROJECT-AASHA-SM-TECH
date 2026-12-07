@@ -2,6 +2,21 @@
    ATTENDANCE MANAGEMENT — REFINED ENTERPRISE UI STYLES
    ========================================================================== */
 
+@keyframes attFadeInUp {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.att-management-page {
+  animation: attFadeInUp 0.35s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
 /* Top Page Header */
 .att-page-header {
   display: flex;

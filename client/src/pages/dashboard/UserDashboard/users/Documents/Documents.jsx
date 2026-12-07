@@ -59,7 +59,7 @@ const getExpiryClassification = (expiryDate) => {
   return { label: 'Valid', status: 'valid', className: 'expiry-valid' };
 };
 
-export default function Documents() {
+export default function Documents({ Layout = UserLayout }) {
   // Data States
   const [documents, setDocuments] = useState([]);
   const [employees, setEmployees] = useState([]);
@@ -611,7 +611,7 @@ export default function Documents() {
   };
 
   return (
-    <UserLayout pageTitle="Document Management">
+    <Layout pageTitle="Document Management">
       <div className="doc-container">
         {/* ─── Top Header Section ─── */}
         <div className="doc-header-area">
@@ -1766,6 +1766,6 @@ export default function Documents() {
           </div>
         )}
       </div>
-    </UserLayout>
+    </Layout>
   );
 }

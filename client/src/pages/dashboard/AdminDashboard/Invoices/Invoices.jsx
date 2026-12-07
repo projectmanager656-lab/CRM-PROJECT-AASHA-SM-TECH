@@ -1,4 +1,5 @@
 import AdminResourceManager from '../components/AdminResourceManager';
+import './Invoices.css';
 
 // We'll reuse the exact same code from SuperAdmin to keep them in sync, just changing the Layout prop fallback
 
@@ -20,11 +21,89 @@ const fields = [
 ];
 
 const columns = [
-  { key: 'invoiceNumber', label: 'Invoice Number' },
-  { key: 'clientName', label: 'Client' },
-  { key: 'amount', label: 'Amount' },
-  { key: 'status', label: 'Status' },
-  { key: 'issueDate', label: 'Issue Date', format: v => new Date(v).toLocaleDateString() }
+  {
+    key: 'invoiceNumber',
+    label: 'Invoice No.',
+    format: (v) => (
+      <div className="invoice-num-cell">
+        <div className="invoice-num-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+            <polyline points="14 2 14 8 20 8" />
+          </svg>
+        </div>
+        <span className="invoice-num-text">{v}</span>
+      </div>
+    ),
+  },
+  {
+    key: 'clientName',
+    label: 'Client Name',
+    format: (v, item) => (
+      <div className="invoice-client-cell">
+        <span className="invoice-client-name">{v || '—'}</span>
+        {item.mobileNo ? (
+          <span className="invoice-client-sub">{item.mobileNo}</span>
+        ) : item.gstin ? (
+          <span className="invoice-client-sub">GSTIN: {item.gstin}</span>
+        ) : null}
+      </div>
+    ),
+  },
+  {
+    key: 'amount',
+    label: 'Amount (INR)',
+    format: (v, item) => {
+      const amt = Number(v) || 0;
+      const cgst = Number(item.cgst) || 0;
+      const sgst = Number(item.sgst) || 0;
+      const total = amt + cgst + sgst;
+      return (
+        <div className="invoice-amount-cell">
+          <span className="invoice-amount-val">
+            ₹{total.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
+          </span>
+          {(cgst > 0 || sgst > 0) && (
+            <span className="invoice-tax-sub">
+              ₹{amt.toLocaleString('en-IN')} + ₹{(cgst + sgst).toLocaleString('en-IN')} GST
+            </span>
+          )}
+        </div>
+      );
+    },
+  },
+  {
+    key: 'status',
+    label: 'Status',
+    format: (v) => {
+      const st = String(v || 'Sent');
+      const lower = st.toLowerCase().replace(/\s+/g, '-');
+      return (
+        <span className={`invoice-status-pill ${lower}`}>
+          <span className="invoice-status-dot" />
+          {st}
+        </span>
+      );
+    },
+  },
+  {
+    key: 'issueDate',
+    label: 'Issue / Due Date',
+    format: (v, item) => {
+      const issue = v
+        ? new Date(v).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
+        : '—';
+      const due = item.dueDate
+        ? new Date(item.dueDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
+        : null;
+      return (
+        <div className="invoice-date-cell">
+          <span className="invoice-issue-date">{issue}</span>
+          {due && <span className="invoice-due-date">Due: {due}</span>}
+        </div>
+      );
+    },
+  },
 ];
 
 function numberToWords(num) {
@@ -44,7 +123,11 @@ function numberToWords(num) {
 }
 
 const downloadPdfAction = (record) => (
-  <button type="button" className="action-btn view" onClick={() => {
+  <button
+    type="button"
+    className="admin-mgmt-action-btn pdf"
+    title="Print / Download Official PDF"
+    onClick={() => {
     const w = window.open('', '_blank');
     
     const amount = Number(record.amount) || 0;
@@ -402,7 +485,15 @@ const downloadPdfAction = (record) => (
       </html>
     `);
     w.document.close();
-  }}>PDF</button>
+  }}>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ width: '12px', height: '12px', marginRight: '3px' }}>
+      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+      <polyline points="14 2 14 8 20 8" />
+      <line x1="12" y1="18" x2="12" y2="12" />
+      <line x1="9" y1="15" x2="15" y2="15" />
+    </svg>
+    PDF
+  </button>
 );
 
 const transformSubmit = (form) => ({ 
@@ -421,30 +512,80 @@ const renderInvoicesOverview = (invoices) => {
     return acc + amount + cgst + sgst;
   }, 0);
   
-  const paid = invoices.filter(i => i.status === 'Paid').reduce((acc, curr) => acc + (Number(curr.amount) || 0) + (Number(curr.cgst) || 0) + (Number(curr.sgst) || 0), 0);
+  const paidInvoices = invoices.filter((i) => i.status === 'Paid');
+  const paid = paidInvoices.reduce((acc, curr) => acc + (Number(curr.amount) || 0) + (Number(curr.cgst) || 0) + (Number(curr.sgst) || 0), 0);
   const pending = totalRevenue - paid;
+  const pendingCount = invoices.filter((i) => i.status !== 'Paid' && i.status !== 'Cancelled').length;
   
   const formatCurrency = (val) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(val);
 
   return (
-    <div className="admin-overview-panel">
-      <h3>Revenue & Invoices Summary</h3>
-      <div className="admin-overview-grid">
-        <div className="admin-overview-card primary">
-          <span>Total Invoices</span>
-          <strong>{invoices.length}</strong>
+    <div className="invoice-kpi-grid">
+      {/* 1. Total Invoices */}
+      <div className="invoice-kpi-card total">
+        <div className="invoice-kpi-top">
+          <span className="invoice-kpi-label">TOTAL INVOICES</span>
+          <div className="invoice-kpi-icon total">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+              <polyline points="14 2 14 8 20 8" />
+              <line x1="16" y1="13" x2="8" y2="13" />
+              <line x1="16" y1="17" x2="8" y2="17" />
+            </svg>
+          </div>
         </div>
-        <div className="admin-overview-card success">
-          <span>Total Revenue</span>
-          <strong>{formatCurrency(totalRevenue)}</strong>
+        <div className="invoice-kpi-val">{invoices.length}</div>
+        <div className="invoice-kpi-sub">
+          {paidInvoices.length} settled • {invoices.length - paidInvoices.length} open
         </div>
-        <div className="admin-overview-card info">
-          <span>Collected (Paid)</span>
-          <strong>{formatCurrency(paid)}</strong>
+      </div>
+
+      {/* 2. Total Revenue */}
+      <div className="invoice-kpi-card revenue">
+        <div className="invoice-kpi-top">
+          <span className="invoice-kpi-label">TOTAL REVENUE</span>
+          <div className="invoice-kpi-icon revenue">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <line x1="12" y1="1" x2="12" y2="23" />
+              <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
+            </svg>
+          </div>
         </div>
-        <div className="admin-overview-card warning">
-          <span>Pending Collection</span>
-          <strong>{formatCurrency(pending)}</strong>
+        <div className="invoice-kpi-val">{formatCurrency(totalRevenue)}</div>
+        <div className="invoice-kpi-sub">Total billed value + GST</div>
+      </div>
+
+      {/* 3. Collected (Paid) */}
+      <div className="invoice-kpi-card collected">
+        <div className="invoice-kpi-top">
+          <span className="invoice-kpi-label">COLLECTED (PAID)</span>
+          <div className="invoice-kpi-icon collected">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
+              <polyline points="22 4 12 14.01 9 11.01" />
+            </svg>
+          </div>
+        </div>
+        <div className="invoice-kpi-val">{formatCurrency(paid)}</div>
+        <div className="invoice-kpi-sub">
+          {totalRevenue > 0 ? `${Math.round((paid / totalRevenue) * 100)}% realization rate` : 'All settled'}
+        </div>
+      </div>
+
+      {/* 4. Pending Collection */}
+      <div className="invoice-kpi-card pending">
+        <div className="invoice-kpi-top">
+          <span className="invoice-kpi-label">PENDING COLLECTION</span>
+          <div className="invoice-kpi-icon pending">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <circle cx="12" cy="12" r="10" />
+              <polyline points="12 6 12 12 16 14" />
+            </svg>
+          </div>
+        </div>
+        <div className="invoice-kpi-val">{formatCurrency(pending)}</div>
+        <div className="invoice-kpi-sub">
+          {pendingCount} {pendingCount === 1 ? 'invoice' : 'invoices'} pending
         </div>
       </div>
     </div>
@@ -453,16 +594,22 @@ const renderInvoicesOverview = (invoices) => {
 
 export default function Invoices({ Layout }) {
   return (
-    <AdminResourceManager
-      title="Invoices"
-      singular="Invoice"
-      endpoint="/invoices"
-      fields={fields}
-      columns={columns}
-      transformSubmit={transformSubmit}
-      extraActions={downloadPdfAction}
-      Layout={Layout}
-      renderOverview={renderInvoicesOverview}
-    />
+    <div className="invoices-mgmt-wrapper">
+      <AdminResourceManager
+        title="Invoices"
+        singular="Invoice"
+        endpoint="/invoices"
+        fields={fields}
+        columns={columns}
+        transformSubmit={transformSubmit}
+        extraActions={downloadPdfAction}
+        Layout={Layout}
+        pageHeading="Invoice Management"
+        description="Track client billings, monitor payment collections, and manage company invoice records."
+        createBtnText="+ Add Invoice"
+        searchPlaceholder="Search invoices by number, client, status, amount..."
+        renderOverview={renderInvoicesOverview}
+      />
+    </div>
   );
 }

@@ -87,7 +87,23 @@ export default function AdminResourceManager({
         needsUsers ? apiClient.get('/users') : Promise.resolve({ data: { data: [] } }),
         ...optionFields.map((field) => apiClient.get(field.optionsEndpoint)),
       ]);
-      setItems(records.data.data || []);
+      const rawData = records?.data?.data !== undefined ? records?.data?.data : records?.data;
+      const parsedItems = Array.isArray(rawData)
+        ? rawData
+        : Array.isArray(rawData?.projects)
+        ? rawData.projects
+        : Array.isArray(rawData?.tasks)
+        ? rawData.tasks
+        : Array.isArray(rawData?.leads)
+        ? rawData.leads
+        : Array.isArray(rawData?.invoices)
+        ? rawData.invoices
+        : Array.isArray(rawData?.departments)
+        ? rawData.departments
+        : Array.isArray(rawData?.users)
+        ? rawData.users
+        : [];
+      setItems(parsedItems);
       setUsers(userData.data.data || []);
       setFieldOptions(
         Object.fromEntries(optionFields.map((field, index) => [field.name, optionResponses[index].data.data || []]))
@@ -393,21 +409,42 @@ export default function AdminResourceManager({
                         )}
                       </td>
                     ))}
-                    <td style={{ textAlign: 'right' }}>
-                      <div className="admin-mgmt-action-buttons">
+                    <td style={{ textAlign: 'right', whiteSpace: 'nowrap', minWidth: '180px' }}>
+                      <div className="admin-mgmt-action-buttons" style={{ display: 'inline-flex', flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: '6px', flexWrap: 'nowrap', whiteSpace: 'nowrap' }}>
                         {allowed('view') && (
-                          <button type="button" className="admin-mgmt-action-btn view" onClick={() => setViewing(item)} title="View Details">
+                          <button
+                            type="button"
+                            className="admin-mgmt-action-btn view"
+                            onClick={() => setViewing(item)}
+                            title="View Details"
+                            data-tooltip="View Details"
+                            style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
+                          >
                             View
                           </button>
                         )}
                         {allowed('edit') && (
-                          <button type="button" className="admin-mgmt-action-btn edit" onClick={() => edit(item)} title="Edit Record">
+                          <button
+                            type="button"
+                            className="admin-mgmt-action-btn edit"
+                            onClick={() => edit(item)}
+                            title="Edit Record"
+                            data-tooltip="Edit Record"
+                            style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
+                          >
                             Edit
                           </button>
                         )}
                         {extraActions?.(item, load, setError)}
                         {canDelete && allowed('delete') && (
-                          <button type="button" className="admin-mgmt-action-btn delete" onClick={() => remove(item._id)} title="Delete Record">
+                          <button
+                            type="button"
+                            className="admin-mgmt-action-btn delete"
+                            onClick={() => remove(item._id)}
+                            title="Delete Record"
+                            data-tooltip="Delete Record"
+                            style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
+                          >
                             Delete
                           </button>
                         )}

@@ -12,6 +12,12 @@ const expenseSchema = new mongoose.Schema(
       required: [true, 'Category is required'],
       trim: true,
     },
+    categoryType: {
+      type: String,
+      enum: ['Client Expenses', 'Office Expenses', 'Project Expenses'],
+      default: 'Office Expenses',
+      index: true,
+    },
     department: {
       type: String,
       default: 'Finance',
@@ -21,6 +27,30 @@ const expenseSchema = new mongoose.Schema(
       type: Number,
       required: [true, 'Amount is required'],
       min: [0, 'Amount cannot be negative'],
+    },
+    tax: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    total: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    paidAmount: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    balance: {
+      type: Number,
+      default: 0,
+    },
+    dueDate: {
+      type: Date,
+      default: null,
+      index: true,
     },
     currency: {
       type: String,
@@ -38,13 +68,71 @@ const expenseSchema = new mongoose.Schema(
     },
     paymentStatus: {
       type: String,
-      enum: ['Pending', 'Approved', 'Rejected', 'Paid'],
+      enum: ['Draft', 'Pending', 'Approved', 'Partially Paid', 'Paid', 'Rejected', 'Overdue'],
       default: 'Pending',
+      index: true,
+    },
+    isReconciled: {
+      type: Boolean,
+      default: false,
+      index: true,
+    },
+    reconciledAt: {
+      type: Date,
+      default: null,
+    },
+    reconciledBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+    },
+    reconciliationNotes: {
+      type: String,
+      default: '',
+    },
+    vendor: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Vendor',
+      default: null,
     },
     vendorName: {
       type: String,
       default: '',
       trim: true,
+    },
+    client: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Client',
+      default: null,
+    },
+    clientName: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    project: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Project',
+      default: null,
+    },
+    projectName: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    bankAccount: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'BankAccount',
+      default: null,
+    },
+    payment: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Payment',
+      default: null,
+    },
+    paidAt: {
+      type: Date,
+      default: null,
     },
     receiptNumber: {
       type: String,
@@ -96,8 +184,25 @@ const expenseSchema = new mongoose.Schema(
   }
 );
 
+expenseSchema.pre('save', function (next) {
+  const base = Number(this.amount) || 0;
+  const taxVal = Number(this.tax) || 0;
+  this.total = Math.round((base + taxVal) * 100) / 100;
+  const paid = Number(this.paidAmount) || 0;
+  this.balance = Math.max(0, Math.round((this.total - paid) * 100) / 100);
+
+  if (this.balance === 0 && paid > 0) {
+    this.paymentStatus = 'Paid';
+    if (!this.paidAt) this.paidAt = new Date();
+  } else if (paid > 0 && this.balance > 0) {
+    this.paymentStatus = 'Partially Paid';
+  }
+  next();
+});
+
 expenseSchema.index({ expenseDate: -1 });
 expenseSchema.index({ department: 1, paymentStatus: 1 });
+expenseSchema.index({ categoryType: 1, paymentStatus: 1 });
 expenseSchema.index({ employee: 1 });
 
 export const Expense =

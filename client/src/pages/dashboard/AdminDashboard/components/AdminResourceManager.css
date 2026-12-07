@@ -2,6 +2,52 @@
    Admin Management Pages Standard Layout (Matching Task Screenshot)
 ═══════════════════════════════════════════════════════ */
 
+@keyframes adminMgmtFadeInUp {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes adminCardStagger {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.98);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes adminBackdropFade {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes adminModalScaleIn {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(8px);
+  }
+
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
 .admin-mgmt-container {
   padding: 0.5rem 0.75rem 2.5rem;
   width: 100%;
@@ -9,6 +55,7 @@
   box-sizing: border-box;
   font-family: inherit;
   color: #0f172a;
+  animation: adminMgmtFadeInUp 0.35s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 /* ── Page Header ── */
@@ -50,17 +97,26 @@
   gap: 0.45rem;
   cursor: pointer;
   box-shadow: 0 2px 4px rgba(234, 88, 12, 0.2);
-  transition: all 0.2s ease;
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .admin-mgmt-btn-primary:hover {
-  box-shadow: 0 4px 10px rgba(234, 88, 12, 0.35);
-  transform: translateY(-1px);
+  box-shadow: 0 6px 14px rgba(234, 88, 12, 0.35);
+  transform: translateY(-2px);
+}
+
+.admin-mgmt-btn-primary:active {
+  transform: translateY(0) scale(0.98);
 }
 
 .admin-mgmt-btn-primary svg {
   width: 16px;
   height: 16px;
+  transition: transform 0.2s ease;
+}
+
+.admin-mgmt-btn-primary:hover svg {
+  transform: scale(1.1);
 }
 
 /* ── Alerts ── */
@@ -103,63 +159,117 @@
 /* ── 4 KPI Cards Grid ── */
 .admin-mgmt-kpi-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 1rem;
-  margin-bottom: 1.5rem;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.85rem;
+  margin-bottom: 1.25rem;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+@media (max-width: 1080px) {
+  .admin-mgmt-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 580px) {
+  .admin-mgmt-kpi-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .admin-mgmt-kpi-card {
   background: #ffffff;
-  border-radius: 12px;
-  padding: 1.25rem;
+  border-radius: 10px;
+  padding: 0.85rem 1rem;
+  min-height: 104px;
+  max-height: 120px;
   border: 1px solid #e2e8f0;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04), 0 1px 2px -1px rgba(15, 23, 42, 0.02);
   display: flex;
   align-items: center;
-  gap: 1rem;
-  transition: all 0.2s ease;
+  gap: 0.85rem;
+  transition: all 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+  animation: adminCardStagger 0.38s cubic-bezier(0.16, 1, 0.3, 1) both;
+  box-sizing: border-box;
+  position: relative;
+  overflow: hidden;
+}
+
+.admin-mgmt-kpi-grid .admin-mgmt-kpi-card:nth-child(1) {
+  animation-delay: 0.04s;
+}
+
+.admin-mgmt-kpi-grid .admin-mgmt-kpi-card:nth-child(2) {
+  animation-delay: 0.08s;
+}
+
+.admin-mgmt-kpi-grid .admin-mgmt-kpi-card:nth-child(3) {
+  animation-delay: 0.12s;
+}
+
+.admin-mgmt-kpi-grid .admin-mgmt-kpi-card:nth-child(4) {
+  animation-delay: 0.16s;
 }
 
 .admin-mgmt-kpi-card:hover {
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.06);
+  box-shadow: 0 8px 18px -4px rgba(15, 23, 42, 0.08), 0 2px 6px -1px rgba(15, 23, 42, 0.03);
   border-color: #cbd5e1;
-  transform: translateY(-1px);
+  transform: translateY(-2px);
+}
+
+.admin-mgmt-kpi-card:hover .admin-mgmt-kpi-icon svg {
+  transform: scale(1.1);
+  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .admin-mgmt-kpi-icon {
-  width: 48px;
-  height: 48px;
-  border-radius: 12px;
+  width: 38px;
+  height: 38px;
+  border-radius: 9px;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  transition: transform 0.2s ease;
 }
 
 .admin-mgmt-kpi-icon svg {
-  width: 24px;
-  height: 24px;
+  width: 18px;
+  height: 18px;
 }
 
 .admin-mgmt-kpi-info {
   display: flex;
   flex-direction: column;
+  min-width: 0;
+  flex: 1;
 }
 
 .admin-mgmt-kpi-label {
-  font-size: 0.775rem;
+  font-size: 0.72rem;
   text-transform: uppercase;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.045em;
   color: #64748b;
-  font-weight: 600;
-  margin-bottom: 0.2rem;
+  font-weight: 700;
+  margin-bottom: 0.15rem;
+  transition: color 0.15s ease;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.admin-mgmt-kpi-label:hover {
+  color: #0f172a;
 }
 
 .admin-mgmt-kpi-val {
-  font-size: 1.625rem;
+  font-size: 1.35rem;
   font-weight: 700;
   color: #0f172a;
   line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
 }
 
 /* ── Compact Toolbar & Filters ── */
@@ -288,9 +398,32 @@
 
 .admin-status-badge.completed,
 .admin-status-badge.converted,
-.admin-status-badge.won {
+.admin-status-badge.won,
+.admin-status-badge.paid {
   background: #ecfdf5;
   color: #047857;
+  border: 1px solid #a7f3d0;
+}
+
+.admin-status-badge.active,
+.admin-status-badge.in-progress,
+.admin-status-badge.qualified,
+.admin-status-badge.sent {
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid #bfdbfe;
+}
+
+.admin-status-badge.draft {
+  background: #f1f5f9;
+  color: #475569;
+  border: 1px solid #e2e8f0;
+}
+
+.admin-status-badge.cancelled {
+  background: #f8fafc;
+  color: #94a3b8;
+  border: 1px solid #e2e8f0;
 }
 
 .admin-status-badge.pending,
@@ -311,13 +444,21 @@
 
 /* Actions */
 .admin-mgmt-action-buttons {
-  display: flex;
-  gap: 0.35rem;
-  align-items: center;
-  justify-content: flex-end;
+  display: inline-flex !important;
+  flex-direction: row !important;
+  gap: 0.35rem !important;
+  align-items: center !important;
+  justify-content: flex-end !important;
+  white-space: nowrap !important;
+  flex-wrap: nowrap !important;
 }
 
 .admin-mgmt-action-btn {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  white-space: nowrap !important;
+  flex-shrink: 0 !important;
   padding: 0.35rem 0.65rem;
   border-radius: 6px;
   font-size: 0.75rem;
@@ -332,6 +473,7 @@
   color: #334155;
   border-color: #e2e8f0;
 }
+
 .admin-mgmt-action-btn.view:hover {
   background: #e2e8f0;
   color: #0f172a;
@@ -342,9 +484,22 @@
   color: #ea580c;
   border-color: #ffedd5;
 }
+
 .admin-mgmt-action-btn.edit:hover {
   background: #ea580c;
   color: #ffffff;
+}
+
+.admin-mgmt-action-btn.pdf {
+  background: #fdf4ff;
+  color: #9333ea;
+  border-color: #f5d0fe;
+}
+
+.admin-mgmt-action-btn.pdf:hover {
+  background: #9333ea;
+  color: #ffffff;
+  border-color: #9333ea;
 }
 
 .admin-mgmt-action-btn.delete {
@@ -352,6 +507,7 @@
   color: #dc2626;
   border-color: #fecaca;
 }
+
 .admin-mgmt-action-btn.delete:hover {
   background: #dc2626;
   color: #ffffff;
@@ -394,6 +550,7 @@
   justify-content: center;
   z-index: 9999;
   padding: 1rem;
+  animation: adminBackdropFade 0.2s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .admin-modal {
@@ -404,6 +561,7 @@
   max-height: 90vh;
   overflow-y: auto;
   box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04);
+  animation: adminModalScaleIn 0.25s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .admin-modal-header {
@@ -604,18 +762,143 @@
     flex-direction: column;
     align-items: stretch;
   }
+
   .admin-mgmt-btn-primary {
     width: 100%;
     justify-content: center;
   }
+
   .admin-mgmt-kpi-grid {
     grid-template-columns: 1fr 1fr;
   }
+
   .admin-mgmt-toolbar {
     flex-direction: column;
     align-items: stretch;
   }
+
   .admin-mgmt-filter-select {
     width: 100%;
   }
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+  .admin-mgmt-container,
+  .admin-mgmt-kpi-card,
+  .admin-modal-backdrop,
+  .admin-modal,
+  .admin-mgmt-btn-primary {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
+  }
+}
+
+/* ══════════════════════════════════════════════════════════
+   Admin Universal Tooltip System (Pure CSS, Accessible, No Overflow Clipping)
+══════════════════════════════════════════════════════════ */
+[data-tooltip] {
+  position: relative;
+}
+
+[data-tooltip]::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%) translateY(4px);
+  background: #0f172a;
+  color: #f8fafc;
+  padding: 0.28rem 0.6rem;
+  border-radius: 6px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.18s cubic-bezier(0.16, 1, 0.3, 1), transform 0.18s cubic-bezier(0.16, 1, 0.3, 1), visibility 0.18s ease;
+  z-index: 9999;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.25);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  line-height: 1.2;
+}
+
+[data-tooltip]::before {
+  content: '';
+  position: absolute;
+  bottom: calc(100% + 1px);
+  left: 50%;
+  transform: translateX(-50%) translateY(4px);
+  border-width: 5px 5px 0 5px;
+  border-style: solid;
+  border-color: #0f172a transparent transparent transparent;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.18s cubic-bezier(0.16, 1, 0.3, 1), transform 0.18s cubic-bezier(0.16, 1, 0.3, 1), visibility 0.18s ease;
+  z-index: 9999;
+}
+
+[data-tooltip]:hover::after,
+[data-tooltip]:focus-visible::after,
+[data-tooltip]:hover::before,
+[data-tooltip]:focus-visible::before {
+  opacity: 1;
+  visibility: visible;
+  transform: translateX(-50%) translateY(0);
+}
+
+/* Tooltip position variants */
+[data-tooltip-pos="bottom"]::after {
+  bottom: auto;
+  top: calc(100% + 6px);
+  transform: translateX(-50%) translateY(-4px);
+}
+
+[data-tooltip-pos="bottom"]::before {
+  bottom: auto;
+  top: calc(100% + 1px);
+  border-width: 0 5px 5px 5px;
+  border-color: transparent transparent #0f172a transparent;
+  transform: translateX(-50%) translateY(-4px);
+}
+
+[data-tooltip-pos="bottom"]:hover::after,
+[data-tooltip-pos="bottom"]:focus-visible::after,
+[data-tooltip-pos="bottom"]:hover::before,
+[data-tooltip-pos="bottom"]:focus-visible::before {
+  transform: translateX(-50%) translateY(0);
+}
+
+/* ── Interactive Text & Link Hover Effects ── */
+.admin-mgmt-table td a,
+.admin-mgmt-table td .interactive-cell,
+.admin-entity-name {
+  color: #0f172a;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color 0.18s ease;
+  text-decoration: none;
+}
+
+.admin-mgmt-table td a:hover,
+.admin-mgmt-table td .interactive-cell:hover,
+.admin-entity-name:hover {
+  color: #ea580c;
+}
+
+/* Table Row Smooth Highlighting */
+.admin-mgmt-table tbody tr {
+  transition: background-color 0.18s ease;
+}
+
+.admin-mgmt-table tbody tr:hover td {
+  background-color: #f8fafc;
+}
+
+/* Action button tactile feedback */
+.admin-mgmt-action-btn:active {
+  transform: scale(0.96) !important;
 }

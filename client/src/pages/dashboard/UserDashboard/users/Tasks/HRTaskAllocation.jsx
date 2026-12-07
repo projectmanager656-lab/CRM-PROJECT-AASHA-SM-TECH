@@ -37,7 +37,18 @@ const getUserDisplayName = (user) => {
   );
 };
 
-export default function HRTaskAllocation() {
+const unpackList = (res, key) => {
+  const d = res?.data?.data ?? res?.data;
+  if (Array.isArray(d)) return d;
+  if (key && Array.isArray(d?.[key])) return d[key];
+  if (Array.isArray(d?.tasks)) return d.tasks;
+  if (Array.isArray(d?.projects)) return d.projects;
+  if (Array.isArray(d?.users)) return d.users;
+  if (Array.isArray(d?.departments)) return d.departments;
+  return [];
+};
+
+export default function HRTaskAllocation({ Layout = UserLayout }) {
   const [tasks, setTasks] = useState([]);
   const [projects, setProjects] = useState([]);
   const [employees, setEmployees] = useState([]);
@@ -89,10 +100,10 @@ export default function HRTaskAllocation() {
         apiClient.get('/admin/departments').catch(() => apiClient.get('/departments')).catch(() => ({ data: { data: [] } })),
       ]);
 
-      setTasks(tasksRes.data?.data || []);
-      setProjects(projectsRes.data?.data || []);
-      setEmployees(usersRes.data?.data || []);
-      setDepartments(deptsRes.data?.data || []);
+      setTasks(unpackList(tasksRes, 'tasks'));
+      setProjects(unpackList(projectsRes, 'projects'));
+      setEmployees(unpackList(usersRes, 'users'));
+      setDepartments(unpackList(deptsRes, 'departments'));
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to load task allocation data.');
     } finally {
@@ -108,15 +119,22 @@ export default function HRTaskAllocation() {
     setCurrentPage(1);
   }, [search, deptFilter, projectFilter, assigneeFilter, statusFilter, priorityFilter]);
 
+  // Safe arrays
+  const safeTasks = Array.isArray(tasks) ? tasks : (Array.isArray(tasks?.tasks) ? tasks.tasks : []);
+  const safeProjects = Array.isArray(projects) ? projects : (Array.isArray(projects?.projects) ? projects.projects : []);
+  const safeEmployees = Array.isArray(employees) ? employees : (Array.isArray(employees?.users) ? employees.users : []);
+  const safeDepartments = Array.isArray(departments) ? departments : (Array.isArray(departments?.departments) ? departments.departments : []);
+
   // Real KPIs
-  const totalTasks = tasks.length;
-  const pendingTasks = tasks.filter((t) => t.status === 'Pending').length;
-  const inProgressTasks = tasks.filter((t) => t.status === 'In Progress').length;
-  const completedTasks = tasks.filter((t) => t.status === 'Completed').length;
+  const totalTasks = safeTasks.length;
+  const pendingTasks = safeTasks.filter((t) => t?.status === 'Pending').length;
+  const inProgressTasks = safeTasks.filter((t) => t?.status === 'In Progress').length;
+  const completedTasks = safeTasks.filter((t) => t?.status === 'Completed').length;
 
   // Filtered tasks
   const filteredTasks = useMemo(() => {
-    return tasks.filter((task) => {
+    return safeTasks.filter((task) => {
+      if (!task) return false;
       const searchLower = search.trim().toLowerCase();
 
       // Search match
@@ -146,7 +164,7 @@ export default function HRTaskAllocation() {
 
       return matchesSearch && matchesDept && matchesProj && matchesStatus && matchesPriority && matchesAssignee;
     });
-  }, [tasks, search, deptFilter, projectFilter, assigneeFilter, statusFilter, priorityFilter]);
+  }, [safeTasks, search, deptFilter, projectFilter, assigneeFilter, statusFilter, priorityFilter]);
 
   // Paginated records
   const totalItems = filteredTasks.length;
@@ -266,7 +284,7 @@ export default function HRTaskAllocation() {
   };
 
   return (
-    <UserLayout pageTitle="Task Management & Allocation" pageSubtitle="HR Task Operations">
+    <Layout pageTitle="Task Management & Allocation">
       <div className="hr-task-container">
         {/* Header */}
         <div className="hr-task-header">
@@ -375,7 +393,7 @@ export default function HRTaskAllocation() {
           {/* Department Filter */}
           <select className="hr-task-filter-select" value={deptFilter} onChange={(e) => setDeptFilter(e.target.value)}>
             <option value="All">All Departments</option>
-            {departments.map((d) => (
+            {safeDepartments.map((d) => (
               <option key={d._id || d.name} value={d.name}>
                 {d.name}
               </option>
@@ -385,7 +403,7 @@ export default function HRTaskAllocation() {
           {/* Project Filter */}
           <select className="hr-task-filter-select" value={projectFilter} onChange={(e) => setProjectFilter(e.target.value)}>
             <option value="All">All Projects</option>
-            {projects.map((p) => (
+            {safeProjects.map((p) => (
               <option key={p._id} value={p._id}>
                 {p.name}
               </option>
@@ -395,7 +413,7 @@ export default function HRTaskAllocation() {
           {/* Assignee Filter */}
           <select className="hr-task-filter-select" value={assigneeFilter} onChange={(e) => setAssigneeFilter(e.target.value)}>
             <option value="All">All Assignees</option>
-            {employees.map((emp) => (
+            {safeEmployees.map((emp) => (
               <option key={emp._id} value={emp._id}>
                 {getUserDisplayName(emp)}
               </option>
@@ -439,7 +457,7 @@ export default function HRTaskAllocation() {
                     <th>Status</th>
                     <th>Start Date</th>
                     <th>Due Date</th>
-                    <th>Actions</th>
+                    <th style={{ textAlign: 'center', minWidth: '190px', width: '190px' }}>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -521,15 +539,44 @@ export default function HRTaskAllocation() {
                         <td>
                           <span style={{ fontSize: '0.825rem', color: '#64748b' }}>{formatDate(task.dueDate)}</span>
                         </td>
-                        <td>
-                          <div className="hr-task-actions">
-                            <button type="button" className="hr-task-action-btn view" onClick={() => setViewTask(task)}>
+                        <td style={{ textAlign: 'center', whiteSpace: 'nowrap', minWidth: '190px', width: '190px' }}>
+                          <div
+                            className="hr-task-actions"
+                            style={{
+                              display: 'inline-flex',
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              gap: '6px',
+                              flexWrap: 'nowrap',
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            <button
+                              type="button"
+                              className="hr-task-action-btn view"
+                              onClick={() => setViewTask(task)}
+                              data-tooltip="View Task"
+                              style={{ flex: '0 0 auto', whiteSpace: 'nowrap' }}
+                            >
                               View
                             </button>
-                            <button type="button" className="hr-task-action-btn edit" onClick={() => handleOpenEdit(task)}>
+                            <button
+                              type="button"
+                              className="hr-task-action-btn edit"
+                              onClick={() => handleOpenEdit(task)}
+                              data-tooltip="Edit Task"
+                              style={{ flex: '0 0 auto', whiteSpace: 'nowrap' }}
+                            >
                               Edit
                             </button>
-                            <button type="button" className="hr-task-action-btn delete" onClick={() => handleDeleteTask(task)}>
+                            <button
+                              type="button"
+                              className="hr-task-action-btn delete"
+                              onClick={() => handleDeleteTask(task)}
+                              data-tooltip="Delete Task"
+                              style={{ flex: '0 0 auto', whiteSpace: 'nowrap' }}
+                            >
                               Delete
                             </button>
                           </div>
@@ -615,7 +662,7 @@ export default function HRTaskAllocation() {
                         onChange={(e) => setFormData({ ...formData, projectId: e.target.value })}
                       >
                         <option value="">None / General Internal</option>
-                        {projects.map((p) => (
+                        {safeProjects.map((p) => (
                           <option key={p._id} value={p._id}>
                             {p.name} ({p.status})
                           </option>
@@ -630,7 +677,7 @@ export default function HRTaskAllocation() {
                         onChange={(e) => setFormData({ ...formData, department: e.target.value })}
                       >
                         <option value="">Select Department</option>
-                        {departments.map((d) => (
+                        {safeDepartments.map((d) => (
                           <option key={d._id || d.name} value={d.name}>
                             {d.name}
                           </option>
@@ -646,7 +693,7 @@ export default function HRTaskAllocation() {
                         required
                       >
                         <option value="">Select Employee</option>
-                        {employees.map((emp) => (
+                        {safeEmployees.map((emp) => (
                           <option key={emp._id} value={emp._id}>
                             {getUserDisplayName(emp)} — {emp.jobDetails?.department || emp.department || 'Staff'} ({emp.email})
                           </option>
@@ -749,7 +796,7 @@ export default function HRTaskAllocation() {
                         onChange={(e) => setFormData({ ...formData, projectId: e.target.value })}
                       >
                         <option value="">None / General Internal</option>
-                        {projects.map((p) => (
+                        {safeProjects.map((p) => (
                           <option key={p._id} value={p._id}>
                             {p.name} ({p.status})
                           </option>
@@ -764,7 +811,7 @@ export default function HRTaskAllocation() {
                         onChange={(e) => setFormData({ ...formData, department: e.target.value })}
                       >
                         <option value="">Select Department</option>
-                        {departments.map((d) => (
+                        {safeDepartments.map((d) => (
                           <option key={d._id || d.name} value={d.name}>
                             {d.name}
                           </option>
@@ -780,7 +827,7 @@ export default function HRTaskAllocation() {
                         required
                       >
                         <option value="">Select Employee</option>
-                        {employees.map((emp) => (
+                        {safeEmployees.map((emp) => (
                           <option key={emp._id} value={emp._id}>
                             {getUserDisplayName(emp)} — {emp.jobDetails?.department || emp.department || 'Staff'} ({emp.email})
                           </option>
@@ -968,6 +1015,6 @@ export default function HRTaskAllocation() {
           </div>
         )}
       </div>
-    </UserLayout>
+    </Layout>
   );
 }

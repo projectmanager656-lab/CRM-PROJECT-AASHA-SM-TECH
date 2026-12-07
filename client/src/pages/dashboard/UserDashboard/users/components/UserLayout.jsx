@@ -3,6 +3,12 @@ import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import apiClient from '../../../../../services/apiClient';
 import { AppContext } from '../../../../../context/AppContext';
 import { NON_TECH_LEAD_DEPARTMENTS } from '../../../../../config/departments';
+import {
+  getUserAvatar,
+  getUserFullName,
+  getUserInitials,
+  getUserRoleLabel,
+} from '../../../../../utils/profileUtils';
 import MessageDropdown from '../../../../../components/messaging/MessageDropdown';
 import LogoutConfirmModal from '../../../../../components/common/LogoutConfirmModal';
 import AdminLayout from '../../../AdminDashboard/components/AdminLayout';
@@ -201,22 +207,12 @@ export default function UserLayout({ children, pageTitle, pageSubtitle = 'Employ
     return () => document.removeEventListener('mousedown', handler);
   }, [showProfileMenu]);
 
-  const fullName = user?.firstName && user?.lastName
-    ? `${user.firstName} ${user.lastName}`
-    : user?.firstName || user?.email || 'Employee';
+  const fullName = getUserFullName(user);
+  const roleLabel = getUserRoleLabel(user);
+  const initials = getUserInitials(fullName);
 
-  const roleLabel = user?.role
-    ? user.role.replace('_', ' ').replace(/\b\w/g, (char) => char.toUpperCase())
-    : 'Employee';
-
-  const initials = fullName
-    .split(' ')
-    .map((part) => part.charAt(0))
-    .join('')
-    .slice(0, 2)
-    .toUpperCase();
-
-  if (user?.role === 'admin' || user?.role === 'super_admin') {
+  const normalizedRole = String(user?.role || '').trim().toLowerCase();
+  if (normalizedRole === 'admin' || normalizedRole === 'super_admin') {
     return (
       <AdminLayout pageTitle={pageTitle} pageSubtitle={pageSubtitle}>
         {children}

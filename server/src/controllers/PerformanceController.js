@@ -77,7 +77,7 @@ export const PerformanceController = {
 
     // Department breakdown
     const deptMap = {};
-    const OFFICIAL_DEPTS = ['HR', 'Finance', 'Business Development', 'Digital Marketing', 'Video Editor', 'Tech'];
+    const OFFICIAL_DEPTS = ['HR', 'Finance', 'Business Development', 'Digital Marketing', 'Video Editor', 'Tech', 'IT'];
     OFFICIAL_DEPTS.forEach((d) => {
       deptMap[d] = { count: 0, completed: 0, ratingSum: 0, avgRating: 0 };
     });

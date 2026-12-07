@@ -8,14 +8,14 @@ const toLocalISO = (date) => new Date(date).toISOString().slice(0, 16);
 const getEmployeeName = (u, record) => {
   const emp = u || record?.employee;
   if (record?.employeeName && record.employeeName !== 'Unknown Employee') return record.employeeName;
-  if (!emp) return record?.isOrphaned ? 'Unknown Employee' : '—';
+  if (!emp) return record?.isOrphaned ? (record?.employeeName || 'Former Employee') : '—';
   if (typeof emp === 'string') return emp;
   if (emp.name) return emp.name;
   const name = `${emp.firstName || ''} ${emp.lastName || ''}`.trim();
   if (name) return name;
   if (emp.personalInfo?.fullName) return emp.personalInfo.fullName;
   if (emp.email) return emp.email.split('@')[0];
-  return record?.isOrphaned ? 'Unknown Employee' : '—';
+  return record?.employeeName && record.employeeName !== 'Unknown Employee' ? record.employeeName : (record?.isOrphaned ? 'Former Employee' : '—');
 };
 
 export default function AttendanceManagement({ Layout, title = "Attendance Management" }) {
@@ -73,16 +73,6 @@ export default function AttendanceManagement({ Layout, title = "Attendance Manag
   useEffect(() => {
     loadUsers();
   }, []);
-
-  useEffect(() => {
-    if (records && records.length) {
-      records.forEach((r) => {
-        if (r.isOrphaned) {
-          console.warn(`[Attendance Warning] Attendance record ID "${r._id}" has an unresolvable employee reference ID "${r.employeeId}".`);
-        }
-      });
-    }
-  }, [records]);
 
   const filteredRecords = useMemo(() => {
     return records.filter((r) => {

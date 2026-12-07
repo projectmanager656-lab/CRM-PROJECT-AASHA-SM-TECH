@@ -1,7 +1,7 @@
 import bcryptjs from 'bcryptjs';
 import mongoose from 'mongoose';
 
-const standardDepartmentNames = ['HR', 'Finance', 'Business Development', 'Digital Marketing', 'Video Editor', 'Tech'];
+const standardDepartmentNames = ['HR', 'Finance', 'Business Development', 'Digital Marketing', 'Video Editor', 'Tech', 'IT', 'Information Technology', 'Sales', 'Non-Tech'];
 
 const userSchema = new mongoose.Schema(
   {
@@ -57,7 +57,7 @@ const userSchema = new mongoose.Schema(
     emergencyContact: { type: String, trim: true, default: '' },
     role: {
       type: String,
-      enum: ['employee'],
+      enum: ['employee', 'admin', 'super_admin', 'user', 'manager'],
       default: 'employee'
     },
     rbacRoleId: {
@@ -118,6 +118,10 @@ const userSchema = new mongoose.Schema(
       default: '',
     },
     lastLogin: {
+      type: Date,
+      default: null
+    },
+    sessionRevokedAt: {
       type: Date,
       default: null
     },
