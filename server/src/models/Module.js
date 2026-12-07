@@ -104,6 +104,14 @@ const moduleSchema = new mongoose.Schema(
       type: [String],
       default: [],
     },
+    assignedDepartments: {
+      type: [String],
+      default: [],
+    },
+    settings: {
+      type: mongoose.Schema.Types.Mixed,
+      default: {},
+    },
     features: {
       type: [String],
       default: [],

@@ -103,13 +103,12 @@ export const AttendanceController = {
       }
 
       const reference = references[0]?.value || '';
-      if (!employee && reference) console.warn(`[Attendance Warning] Attendance record ${record._id} has no matching User for references: ${references.map(({ value }) => value).join(', ')}`);
       return {
         ...record,
         user: employee,
         employee,
         employeeId: employee?._id || reference,
-        employeeName: employee?.name || 'Unknown Employee',
+        employeeName: employee?.name || (typeof record.employeeName === 'string' && record.employeeName ? record.employeeName : 'Former Employee'),
         isOrphaned: !employee && references.length > 0,
       };
     });

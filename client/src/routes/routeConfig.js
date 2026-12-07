@@ -46,8 +46,10 @@ import SuperAdminSettings from '../pages/dashboard/SuperAdminDashboard/Settings/
 import SuperAdminDashboard from '../pages/dashboard/SuperAdminDashboard/SuperAdminDashboard';
 import SuperAdminSystemSettings from '../pages/dashboard/SuperAdminDashboard/SystemSettings/SystemSettings';
 import SuperAdminUsers from '../pages/dashboard/SuperAdminDashboard/Users/Users';
+import GlobalEmployeeManagement from '../pages/dashboard/GlobalEmployeeManagement/GlobalEmployeeManagement';
 import SuperAdminCalendar from '../pages/dashboard/SuperAdminDashboard/Calendar/Calendar';
 import SuperAdminAttendance from '../pages/dashboard/SuperAdminDashboard/Attendance/Attendance';
+import SuperAdminLeaveRequests from '../pages/dashboard/SuperAdminDashboard/LeaveRequests/LeaveRequests';
 import UserDashboard from '../pages/dashboard/UserDashboard/UserDashboard';
 import Attendance from '../pages/dashboard/UserDashboard/users/Attendance/AttendancePage';
 import Clients from '../pages/dashboard/UserDashboard/users/Clients/Clients';
@@ -235,6 +237,7 @@ const routeConfig = [
   { path: '/super-admin/profile', component: withProtected(Profile, ['super_admin']), layout: BlankLayout },
   { path: '/super-admin/profile/edit', component: withProtected(Profile, ['super_admin']), layout: BlankLayout },
   { path: '/super-admin/users', component: withProtected(SuperAdminUsers, ['super_admin']), layout: BlankLayout },
+  { path: '/super-admin/employees', component: withProtected(GlobalEmployeeManagement, ['super_admin']), layout: BlankLayout },
   { path: '/super-admin/roles-permissions', component: withProtected(SuperAdminRolesPermissions, ['super_admin']), layout: BlankLayout },
   { path: '/super-admin/departments', component: withProtected(SuperAdminDepartments, ['super_admin']), layout: BlankLayout },
   { path: '/super-admin/modules', component: withProtected(SuperAdminModules, ['super_admin']), layout: BlankLayout },
@@ -246,6 +249,7 @@ const routeConfig = [
   { path: '/super-admin/invoices', component: withProtected(SuperAdminInvoices, ['super_admin']), layout: BlankLayout },
   { path: '/super-admin/calendar', component: withProtected(SuperAdminCalendar, ['super_admin']), layout: BlankLayout },
   { path: '/super-admin/attendance', component: withProtected(SuperAdminAttendance, ['super_admin']), layout: BlankLayout },
+  { path: '/super-admin/leave-requests', component: withProtected(SuperAdminLeaveRequests, ['super_admin']), layout: BlankLayout },
   { path: '/super-admin/reports', component: withProtected(SuperAdminReports, ['super_admin']), layout: BlankLayout },
   { path: '/super-admin/notifications', component: withProtected(SuperAdminNotifications, ['super_admin']), layout: BlankLayout },
   { path: '/super-admin/database-backup', component: withProtected(SuperAdminDatabaseBackup, ['super_admin']), layout: BlankLayout },

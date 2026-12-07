@@ -9,6 +9,7 @@ export default function SuperAdminLayout({ children, pageTitle }) {
   const { user, logout } = useContext(AppContext);
   const navigate = useNavigate();
   const [showLogoutModal, setShowLogoutModal] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const handleOpenLogoutModal = () => {
     setShowLogoutModal(true);
@@ -21,10 +22,21 @@ export default function SuperAdminLayout({ children, pageTitle }) {
   };
 
   return (
-    <div className="superadmin-layout-shell">
-      <SuperAdminSidebar user={user} onLogout={handleOpenLogoutModal} />
+    <div className={`superadmin-layout-shell ${mobileMenuOpen ? 'mobile-sidebar-open' : ''}`}>
+      <SuperAdminSidebar
+        user={user}
+        onLogout={handleOpenLogoutModal}
+        isOpen={mobileMenuOpen}
+        onClose={() => setMobileMenuOpen(false)}
+      />
       <main className="superadmin-main-panel">
-        <SuperAdminNavbar user={user} title={pageTitle} />
+        <SuperAdminNavbar
+          user={user}
+          title={pageTitle}
+          onLogout={handleOpenLogoutModal}
+          onToggleMenu={() => setMobileMenuOpen((prev) => !prev)}
+          isMenuOpen={mobileMenuOpen}
+        />
         <div className="superadmin-page-body">{children}</div>
       </main>
 

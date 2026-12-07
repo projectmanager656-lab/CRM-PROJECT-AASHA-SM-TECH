@@ -2,6 +2,28 @@
    Admin Dashboard Layout — Standardized to HR Reference
 ══════════════════════════════════════════════════════════ */
 
+@keyframes adminFadeInUp {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes adminKpiCardEntrance {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
 .admin-dash-container {
   padding: 0.5rem 0.75rem 2.5rem;
   width: 100%;
@@ -9,6 +31,7 @@
   box-sizing: border-box;
   font-family: inherit;
   color: #0f172a;
+  animation: adminFadeInUp 0.35s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 /* Page Header */
@@ -28,6 +51,11 @@
   color: #0f172a;
   letter-spacing: -0.015em;
   line-height: 1.2;
+  transition: color 0.2s ease;
+}
+
+.admin-dash-title-area h2:hover {
+  color: #ea580c;
 }
 
 .admin-dash-title-area p {
@@ -38,66 +66,107 @@
 }
 
 /* ══════════════════════════════════════════════════════════
-   5 KPI Stat Cards Row
+   5 KPI Stat Cards Row (Compact, SaaS Standard 104-120px)
 ══════════════════════════════════════════════════════════ */
 .admin-kpi-grid {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 1rem;
-  margin-bottom: 1.5rem;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.85rem;
+  margin-bottom: 1.25rem;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+@media (max-width: 1200px) {
+  .admin-kpi-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 768px) {
+  .admin-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 480px) {
+  .admin-kpi-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .admin-kpi-card {
   background: #ffffff;
-  border-radius: 14px;
-  padding: 1.25rem;
-  border: 1px solid #f1f5f9;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+  border-radius: 10px;
+  padding: 0.85rem 1rem;
+  min-height: 104px;
+  max-height: 120px;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04), 0 1px 2px -1px rgba(15, 23, 42, 0.02);
   display: flex;
   align-items: center;
-  gap: 1rem;
-  transition: transform 0.2s ease, box-shadow 0.2s ease;
+  gap: 0.85rem;
+  transition: all 0.22s cubic-bezier(0.16, 1, 0.3, 1);
   cursor: pointer;
+  animation: adminKpiCardEntrance 0.38s cubic-bezier(0.16, 1, 0.3, 1) both;
+  box-sizing: border-box;
 }
+
+.admin-kpi-grid .admin-kpi-card:nth-child(1) { animation-delay: 0.03s; }
+.admin-kpi-grid .admin-kpi-card:nth-child(2) { animation-delay: 0.06s; }
+.admin-kpi-grid .admin-kpi-card:nth-child(3) { animation-delay: 0.09s; }
+.admin-kpi-grid .admin-kpi-card:nth-child(4) { animation-delay: 0.12s; }
+.admin-kpi-grid .admin-kpi-card:nth-child(5) { animation-delay: 0.15s; }
 
 .admin-kpi-card:hover {
   transform: translateY(-2px);
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.08);
+  box-shadow: 0 8px 18px -4px rgba(15, 23, 42, 0.08), 0 2px 6px -1px rgba(15, 23, 42, 0.03);
+  border-color: #cbd5e1;
+}
+
+.admin-kpi-card:hover .admin-kpi-icon-wrap svg {
+  transform: scale(1.1);
+  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .admin-kpi-icon-wrap {
-  width: 48px;
-  height: 48px;
-  border-radius: 50%;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  transition: transform 0.2s ease;
 }
 
 .admin-kpi-icon-wrap svg {
-  width: 22px;
-  height: 22px;
+  width: 17px;
+  height: 17px;
 }
 
 .admin-kpi-card.blue .admin-kpi-icon-wrap {
   background: rgba(59, 130, 246, 0.12);
   color: #2563eb;
+  border: 1px solid rgba(59, 130, 246, 0.2);
 }
 
 .admin-kpi-card.green .admin-kpi-icon-wrap {
   background: rgba(16, 185, 129, 0.12);
   color: #059669;
+  border: 1px solid rgba(16, 185, 129, 0.2);
 }
 
 .admin-kpi-card.amber .admin-kpi-icon-wrap {
   background: rgba(245, 158, 11, 0.12);
   color: #d97706;
+  border: 1px solid rgba(245, 158, 11, 0.2);
 }
 
 .admin-kpi-card.purple .admin-kpi-icon-wrap {
   background: rgba(147, 51, 234, 0.12);
   color: #7c3aed;
+  border: 1px solid rgba(147, 51, 234, 0.2);
 }
 
 .admin-kpi-card.red .admin-kpi-icon-wrap {
@@ -109,21 +178,45 @@
 .admin-kpi-body {
   display: flex;
   flex-direction: column;
+  min-width: 0;
+  flex: 1;
 }
 
 .admin-kpi-title {
-  font-size: 0.78rem;
-  font-weight: 600;
+  font-size: 0.72rem;
+  font-weight: 700;
   color: #64748b;
-  margin-bottom: 0.2rem;
-  letter-spacing: 0.02em;
+  margin-bottom: 0.18rem;
+  letter-spacing: 0.045em;
+  text-transform: uppercase;
+  transition: color 0.15s ease;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.admin-kpi-title:hover {
+  color: #0f172a;
 }
 
 .admin-kpi-value {
-  font-size: 1.6rem;
-  font-weight: 800;
+  font-size: 1.35rem;
+  font-weight: 700;
   color: #0f172a;
-  line-height: 1.1;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+
+.admin-kpi-sub {
+  font-size: 0.7rem;
+  color: #94a3b8;
+  margin-top: 3px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  letter-spacing: 0.01em;
 }
 
 /* ══════════════════════════════════════════════════════════
@@ -555,10 +648,161 @@
   font-size: 0.95rem;
 }
 
+/* ─── 4 Departments Central Pulse Grid ─── */
+.admin-dept-pulse-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+}
+
+.admin-dept-card {
+  background: #ffffff;
+  border-radius: 12px;
+  padding: 1.15rem 1.25rem;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+  cursor: pointer;
+  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  animation: adminKpiCardEntrance 0.4s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.admin-dept-pulse-grid .admin-dept-card:nth-child(1) { animation-delay: 0.18s; }
+.admin-dept-pulse-grid .admin-dept-card:nth-child(2) { animation-delay: 0.21s; }
+.admin-dept-pulse-grid .admin-dept-card:nth-child(3) { animation-delay: 0.24s; }
+.admin-dept-pulse-grid .admin-dept-card:nth-child(4) { animation-delay: 0.27s; }
+
+.admin-dept-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 10px 20px -4px rgba(15, 23, 42, 0.08), 0 2px 6px -1px rgba(15, 23, 42, 0.03);
+  border-color: #cbd5e1;
+}
+
+.admin-dept-card:hover .admin-dept-action-text {
+  color: #0f172a;
+  transform: translateX(3px);
+}
+
+.admin-dept-action-text {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: #64748b;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.admin-dept-card.hr {
+  border-top: 3.5px solid #2563eb;
+}
+
+.admin-dept-card.bd {
+  border-top: 3.5px solid #059669;
+}
+
+.admin-dept-card.fin {
+  border-top: 3.5px solid #ea580c;
+}
+
+.admin-dept-card.it {
+  border-top: 3.5px solid #7c3aed;
+}
+
+.admin-dept-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 0.9rem;
+}
+
+.admin-dept-badge {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  padding: 0.25rem 0.6rem;
+  border-radius: 6px;
+  text-transform: uppercase;
+}
+
+.admin-dept-badge.hr {
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.admin-dept-badge.bd {
+  background: #ecfdf5;
+  color: #047857;
+}
+
+.admin-dept-badge.fin {
+  background: #fff7ed;
+  color: #c2410c;
+}
+
+.admin-dept-badge.it {
+  background: #f5f3ff;
+  color: #6d28d9;
+}
+
+.admin-dept-action-text {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: #64748b;
+  transition: color 0.15s ease;
+}
+
+.admin-dept-card:hover .admin-dept-action-text {
+  color: #0f172a;
+}
+
+.admin-dept-metrics-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.5rem;
+}
+
+.admin-dept-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.admin-dept-stat .label {
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: #64748b;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.admin-dept-stat .val {
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: #0f172a;
+  line-height: 1.2;
+}
+
+.text-success {
+  color: #059669 !important;
+}
+
+.text-warning {
+  color: #d97706 !important;
+}
+
+.text-danger {
+  color: #dc2626 !important;
+}
+
 /* ─── Responsive Viewport Fit ─── */
 @media (max-width: 1200px) {
-  .admin-kpi-grid {
-    grid-template-columns: repeat(3, 1fr);
+  .admin-kpi-grid,
+  .admin-dept-pulse-grid {
+    grid-template-columns: repeat(2, 1fr);
   }
   .admin-grid-row-2,
   .admin-grid-row-3 {
@@ -567,13 +811,19 @@
 }
 
 @media (max-width: 768px) {
-  .admin-kpi-grid {
-    grid-template-columns: repeat(2, 1fr);
+  .admin-kpi-grid,
+  .admin-dept-pulse-grid {
+    grid-template-columns: 1fr;
   }
 }
 
-@media (max-width: 480px) {
-  .admin-kpi-grid {
-    grid-template-columns: 1fr;
+@media (prefers-reduced-motion: reduce) {
+  .admin-dash-container,
+  .admin-kpi-card,
+  .admin-dept-card,
+  .admin-card {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
   }
 }

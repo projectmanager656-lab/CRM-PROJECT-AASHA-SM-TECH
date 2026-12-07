@@ -3,6 +3,8 @@ import { createUnauthorizedError, createForbiddenError } from '../utils/apiError
 import { logger } from '../utils/logger.js';
 import { RbacService } from '../services/RbacService.js';
 import User from '../models/User.js';
+import Admin from '../models/Admin.js';
+import SuperAdmin from '../models/SuperAdmin.js';
 
 const normalizeDepartment = (value) => String(value || '').trim().toUpperCase();
 const effectiveDepartment = (user = {}) => normalizeDepartment(user.department || user.jobDetails?.department);
@@ -25,10 +27,13 @@ export const authenticateToken = async (req, res, next) => {
     req.user = decoded;
     if (decoded.role === 'employee') {
       try {
-        const u = await User.findById(decoded.userId).select('department jobDetails.department isActive accessStatus restrictedModules');
+        const u = await User.findById(decoded.userId).select('department jobDetails.department isActive accessStatus restrictedModules sessionRevokedAt');
         if (u) {
           if (u.isActive === false || u.accessStatus === 'Revoked') {
             throw createUnauthorizedError('Account access has been revoked');
+          }
+          if (u.sessionRevokedAt && decoded.iat && new Date(decoded.iat * 1000) < new Date(u.sessionRevokedAt)) {
+            throw createUnauthorizedError('Session has been revoked. Please log in again.');
           }
           req.user.department = effectiveDepartment(u);
           req.user.accessStatus = u.accessStatus || 'Active';
@@ -37,6 +42,19 @@ export const authenticateToken = async (req, res, next) => {
       } catch (e) {
         if (e.statusCode === 401) throw e;
         // Continue if DB lookup fails
+      }
+    } else if (['admin', 'super_admin'].includes(decoded.role)) {
+      try {
+        const Model = decoded.role === 'super_admin' ? SuperAdmin : Admin;
+        const acc = await Model.findById(decoded.userId).select('isActive sessionRevokedAt');
+        if (acc) {
+          if (acc.isActive === false) throw createUnauthorizedError('Account access has been revoked');
+          if (acc.sessionRevokedAt && decoded.iat && new Date(decoded.iat * 1000) < new Date(acc.sessionRevokedAt)) {
+            throw createUnauthorizedError('Session has been revoked. Please log in again.');
+          }
+        }
+      } catch (e) {
+        if (e.statusCode === 401) throw e;
       }
     }
     req.user.department = effectiveDepartment(req.user);

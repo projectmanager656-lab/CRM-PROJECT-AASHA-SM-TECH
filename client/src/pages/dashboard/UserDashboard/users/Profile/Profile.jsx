@@ -4,6 +4,7 @@ import apiClient from '../../../../../services/apiClient';
 import { AppContext } from '../../../../../context/AppContext';
 import UserLayout from '../components/UserLayout';
 import AdminLayout from '../../../AdminDashboard/components/AdminLayout';
+import SuperAdminLayout from '../../../SuperAdminDashboard/components/SuperAdminLayout';
 import '../components/ResourceModule.css';
 
 const fields = [['firstName', 'First Name'], ['lastName', 'Last Name'], ['phone', 'Phone'], ['designation', 'Designation'], ['department', 'Department'], ['location', 'Location'], ['emergencyContact', 'Emergency Contact']];
@@ -15,7 +16,7 @@ export default function Profile({ CustomLayout }) {
   const editing = location.pathname.endsWith('/edit');
   const isSuperAdmin = user?.role === 'super_admin';
   const isAdmin = user?.role === 'admin';
-  const Layout = CustomLayout || (isAdmin ? AdminLayout : UserLayout);
+  const Layout = CustomLayout || (isSuperAdmin ? SuperAdminLayout : (isAdmin ? AdminLayout : UserLayout));
   const profilePath = isSuperAdmin ? '/super-admin/profile' : (isAdmin ? '/admin/profile' : '/user/profile');
   const [profile, setProfile] = useState(user || {});
   const [saving, setSaving] = useState(false);

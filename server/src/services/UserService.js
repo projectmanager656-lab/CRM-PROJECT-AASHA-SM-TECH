@@ -15,6 +15,7 @@ const OFFICIAL_DEPARTMENTS = [
   'Digital Marketing',
   'Video Editor',
   'Tech',
+  'IT',
 ];
 
 /**

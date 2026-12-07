@@ -1,7 +1,13 @@
-import { useContext, useEffect, useState, useRef } from 'react';
+import { useContext, useEffect, useState, useRef, Fragment } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { AppContext } from '../../../../context/AppContext';
 import apiClient from '../../../../services/apiClient';
+import {
+  getUserAvatar,
+  getUserFullName,
+  getUserInitials,
+  getUserRoleLabel,
+} from '../../../../utils/profileUtils';
 import MessageDropdown from '../../../../components/messaging/MessageDropdown';
 import LogoutConfirmModal from '../../../../components/common/LogoutConfirmModal';
 import './AdminLayout.css';
@@ -158,21 +164,11 @@ export default function AdminLayout({ children, pageTitle, pageSubtitle = 'Admin
     };
   }, [location.pathname]);
 
-  const fullName =
-    user?.firstName && user?.lastName
-      ? `${user.firstName} ${user.lastName}`
-      : user?.firstName || user?.email || 'Admin';
-
-  const roleLabel = user?.role
-    ? user.role.replace('_', ' ').replace(/\b\w/g, (char) => char.toUpperCase())
-    : 'Administrator';
-
-  const initials = fullName
-    .split(' ')
-    .map((part) => part.charAt(0))
-    .join('')
-    .slice(0, 2)
-    .toUpperCase();
+  const fullName = getUserFullName(user);
+  const roleLabel = getUserRoleLabel(user);
+  const initials = getUserInitials(fullName);
+  const email = user?.email || '';
+  const avatarUrl = getUserAvatar(user);
 
   const isQueryMatching = (item) => {
     if (!searchQuery) return true;
@@ -276,39 +272,83 @@ export default function AdminLayout({ children, pageTitle, pageSubtitle = 'Admin
             <span className="admin-layout-welcome-sub">ASHA SM Technologies CRM</span>
           </div>
 
-          <div className="admin-layout-actions" style={{ marginLeft: 'auto' }}>
+          <div className="admin-layout-actions">
             <label className="admin-search-box" aria-label="Search admin area">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></svg>
-              <input type="text" placeholder="Search sidebar..." value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} />
+              <input
+                type="text"
+                placeholder="Search sidebar modules..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') setSearchQuery('');
+                }}
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  className="crm-search-clear"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Clear search"
+                >
+                  ×
+                </button>
+              )}
             </label>
 
-            <MessageDropdown />
+            <div className="admin-topbar-icons">
+              <div className="topbar-tooltip-wrap" data-tooltip="Chat" title="Chat">
+                <MessageDropdown />
+              </div>
 
-            <button type="button" className="admin-top-icon" onClick={() => navigate('/admin/notifications')} aria-label="Open alerts">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" /><path d="M13.73 21a2 2 0 0 1-3.46 0" /></svg>
-              {notificationCount > 0 && <span className="admin-badge">{notificationCount}</span>}
-            </button>
-            <button type="button" className="admin-top-icon" onClick={() => navigate('/admin/calendar')} aria-label="Open calendar">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2" /><line x1="16" y1="2" x2="16" y2="6" /><line x1="8" y1="2" x2="8" y2="6" /><line x1="3" y1="10" x2="21" y2="10" /></svg>
-            </button>
+              <div className="topbar-tooltip-wrap" data-tooltip="Notifications" title="Notifications">
+                <button type="button" className="admin-top-icon crm-bell-btn" onClick={() => navigate('/admin/notifications')} aria-label="Open alerts" title="Notifications">
+                  <svg className="crm-bell-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" /><path d="M13.73 21a2 2 0 0 1-3.46 0" /></svg>
+                  {notificationCount > 0 && <span className="admin-badge crm-badge-pulse">{notificationCount > 99 ? '99+' : notificationCount}</span>}
+                </button>
+              </div>
+              <div className="topbar-tooltip-wrap" data-tooltip="Calendar" title="Calendar">
+                <button type="button" className="admin-top-icon" onClick={() => navigate('/admin/calendar')} aria-label="Open calendar" title="Calendar">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2" /><line x1="16" y1="2" x2="16" y2="6" /><line x1="8" y1="2" x2="8" y2="6" /><line x1="3" y1="10" x2="21" y2="10" /></svg>
+                </button>
+              </div>
+            </div>
 
             {/* Profile Dropdown */}
             <div className="admin-profile-wrap" ref={profileMenuRef}>
               <button
                 type="button"
-                className="admin-top-icon admin-profile-btn"
+                className={`admin-profile-btn ${showProfileMenu ? 'open' : ''}`}
                 onClick={() => setShowProfileMenu((prev) => !prev)}
                 aria-label="Open profile menu"
                 aria-expanded={showProfileMenu}
+                aria-haspopup="menu"
+                title={email ? `${fullName} (${email})` : fullName}
               >
-                <span className="admin-profile-avatar">{initials}</span>
+                <span className="admin-profile-avatar">
+                  {avatarUrl ? <img src={avatarUrl} alt={fullName} /> : initials}
+                  <span className="profile-online-dot" aria-hidden="true" />
+                </span>
+                <span className="admin-profile-copy">
+                  <strong>{fullName}</strong>
+                  <span>{roleLabel}</span>
+                </span>
+                <svg className={`chip-caret ${showProfileMenu ? 'rotated' : ''}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <polyline points="6 9 12 15 18 9" />
+                </svg>
               </button>
 
               {showProfileMenu && (
                 <div className="admin-profile-dropdown" role="menu">
                   <div className="admin-profile-dropdown-name">
-                    <span className="admin-profile-dropdown-avatar">{initials}</span>
-                    <span className="admin-profile-dropdown-fullname">{fullName}</span>
+                    <span className="admin-profile-dropdown-avatar">
+                      {avatarUrl ? <img src={avatarUrl} alt={fullName} /> : initials}
+                    </span>
+                    <div className="topbar-dropdown-identity">
+                      <span className="admin-profile-dropdown-fullname">{fullName}</span>
+                      {email && <span className="dropdown-email">{email}</span>}
+                      <span className="dropdown-role-pill">{roleLabel}</span>
+                    </div>
                   </div>
                   <div className="admin-profile-dropdown-divider" />
                   <button
@@ -317,9 +357,28 @@ export default function AdminLayout({ children, pageTitle, pageSubtitle = 'Admin
                     role="menuitem"
                     onClick={() => { setShowProfileMenu(false); navigate('/admin/profile'); }}
                   >
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></svg>
+                    View Profile
+                  </button>
+                  <button
+                    type="button"
+                    className="admin-profile-dropdown-item"
+                    role="menuitem"
+                    onClick={() => { setShowProfileMenu(false); navigate('/admin/profile/edit'); }}
+                  >
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" /><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" /></svg>
                     Edit Profile
                   </button>
+                  <button
+                    type="button"
+                    className="admin-profile-dropdown-item"
+                    role="menuitem"
+                    onClick={() => { setShowProfileMenu(false); navigate('/admin/settings'); }}
+                  >
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" /></svg>
+                    Settings
+                  </button>
+                  <div className="admin-profile-dropdown-divider" />
                   <button
                     type="button"
                     className="admin-profile-dropdown-item admin-profile-dropdown-logout"
