@@ -60,6 +60,22 @@ export const BDController = {
     res.json(successResponse(data, 'Lead marked as Lost'));
   }),
 
+  getLeadsRecommendationsOverview: asyncHandler(async (req, res) => {
+    const data = await BDService.getLeadsRecommendationsOverview(req.user);
+    res.json(successResponse(data, 'Leads AI recommendations overview retrieved'));
+  }),
+
+  getLeadRecommendation: asyncHandler(async (req, res) => {
+    const action = req.body.actionType || req.body.action || req.query.actionType || req.query.action || 'follow_up';
+    const data = await BDService.generateLeadRecommendation(req.params.id, action, req.user);
+    res.json(successResponse(data, 'Lead recommendation generated'));
+  }),
+
+  handleLeadsAIChat: asyncHandler(async (req, res) => {
+    const data = await BDService.handleLeadsAIChat(req.body, req.user);
+    res.json(successResponse(data, 'Leads AI chat response generated'));
+  }),
+
   // ── ACTIVITIES ─────────────────────────────────────────────────────────────
   getActivitiesKPIs: asyncHandler(async (req, res) => {
     const data = await BDService.getActivitiesKPIs(req.user);
@@ -717,6 +733,16 @@ export const BDController = {
   getClientRecommendationsOverview: asyncHandler(async (req, res) => {
     const data = await BDService.getClientRecommendationsOverview(req.user);
     res.json(successResponse(data, 'Recommendations overview retrieved'));
+  }),
+
+  getClientAIInsights: asyncHandler(async (req, res) => {
+    const data = await BDService.getClientAIInsights(req.params.id, req.user);
+    res.json(successResponse(data, 'Client AI insights retrieved'));
+  }),
+
+  handleClientAIChat: asyncHandler(async (req, res) => {
+    const data = await BDService.handleClientAIChat(req.params.id, req.body?.query, req.user);
+    res.json(successResponse(data, 'Client AI chat response generated'));
   }),
 
   // ── REPORTS & ANALYTICS ──────────────────────────────────────────────────

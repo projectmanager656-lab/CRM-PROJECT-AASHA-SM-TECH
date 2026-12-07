@@ -14,6 +14,7 @@ import Handover from '../models/Handover.js';
 import BDTarget from '../models/BDTarget.js';
 import SavedBDReport from '../models/SavedBDReport.js';
 import ServiceCatalog from '../models/ServiceCatalog.js';
+import FinanceAudit from '../models/FinanceAudit.js';
 import { createForbiddenError, createNotFoundError, createValidationError } from '../utils/apiError.js';
 
 export class BDService {
@@ -3015,32 +3016,127 @@ export class BDService {
     const prop = await Proposal.findById(id);
     if (!prop) throw createNotFoundError('Commercial document not found');
 
+    if (prop.convertedInvoice) {
+      throw createValidationError(`Document ${prop.proposalNumber} has already been converted to an invoice`);
+    }
+    if (['Rejected', 'Declined', 'Cancelled'].includes(prop.status)) {
+      throw createValidationError(`Cannot convert a '${prop.status}' commercial document to invoice`);
+    }
+
     const userId = user.userId || user._id;
     const userName = `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.name || user.email || 'User';
 
+    let invCount = await Invoice.countDocuments();
+    const currentYear = new Date().getFullYear();
+    let invoiceNumber = `INV-${currentYear}-${String(invCount + 1).padStart(4, '0')}`;
+    let invExists = await Invoice.findOne({ invoiceNumber });
+    let offset = 1;
+    while (invExists) {
+      invoiceNumber = `INV-${currentYear}-${String(invCount + 1 + offset).padStart(4, '0')}`;
+      invExists = await Invoice.findOne({ invoiceNumber });
+      offset++;
+    }
+
+    const itemsList = Array.isArray(prop.items) && prop.items.length > 0
+      ? prop.items.map((it) => ({
+          name: it.name || '',
+          description: it.description || it.name || 'Commercial Line Item',
+          qty: Number(it.qty) || 1,
+          unit: it.unit || 'Unit',
+          rate: Number(it.rate) || 0,
+          discount: Number(it.discount) || 0,
+          taxRate: Number(it.taxRate) ?? 18,
+          taxAmount: Number(it.taxAmount) || 0,
+          amount: Number(it.amount) || 0,
+        }))
+      : [
+          {
+            name: prop.title || 'Commercial Package',
+            description: prop.commercialTerms?.scopeOfWork || 'Commercial Deliverables',
+            qty: 1,
+            unit: 'Package',
+            rate: Number(prop.subtotal) || Number(prop.total) || 0,
+            discount: Number(prop.discount) || 0,
+            taxRate: 18,
+            taxAmount: Number(prop.tax) || 0,
+            amount: Number(prop.total) || 0,
+          },
+        ];
+
+    const totalQty = Math.max(1, itemsList.reduce((s, it) => s + (Number(it.qty) || 1), 0));
+    const isInterState = prop.taxType === 'INTER_STATE' || (Number(prop.igst) || 0) > 0;
+    const totalTax = Number(prop.tax) || 0;
+    const totalAmt = Number(prop.total) || Number(prop.subtotal) || 0;
+
+    const newInvoice = await Invoice.create({
+      user: userId,
+      invoiceNumber,
+      client: prop.client || null,
+      clientName: prop.clientName,
+      address: prop.clientAddress || '',
+      gstin: prop.clientGstin || '',
+      mobileNo: prop.clientPhone || '',
+      email: prop.clientEmail || '',
+      project: prop.project || null,
+      proposal: prop._id,
+      issueDate: new Date(),
+      dueDate: prop.validUntil || new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+      amount: Number(prop.taxableAmount) || Number(prop.subtotal) || totalAmt,
+      subtotal: Number(prop.subtotal) || totalAmt,
+      discount: Number(prop.discount) || 0,
+      taxType: isInterState ? 'IGST' : 'GST',
+      cgst: isInterState ? 0 : (Number(prop.cgst) || Math.round((totalTax / 2) * 100) / 100),
+      sgst: isInterState ? 0 : (Number(prop.sgst) || Math.round((totalTax / 2) * 100) / 100),
+      igst: isInterState ? (Number(prop.igst) || totalTax) : (Number(prop.igst) || 0),
+      totalTax,
+      total: totalAmt,
+      balance: totalAmt,
+      qty: totalQty,
+      items: itemsList,
+      status: 'Sent',
+      paymentTerms: prop.commercialTerms?.paymentTerms || 'Net 30',
+      paymentInstructions: prop.commercialTerms?.paymentMilestones ? `Milestones: ${prop.commercialTerms.paymentMilestones}` : '',
+      clientNotes: prop.commercialTerms?.clientNotes || '',
+      internalNotes: '',
+      description: prop.title ? `${prop.title} (${prop.documentType || 'Proposal'} ${prop.proposalNumber})` : `Generated from ${prop.documentType || 'Proposal'} ${prop.proposalNumber}`,
+    });
+
     prop.status = 'Converted to Invoice';
+    prop.convertedInvoice = newInvoice._id;
     prop.history.push({
       action: 'Converted to Invoice',
       performedBy: userId,
       performedByName: userName,
-      details: `Document marked converted to invoice by ${userName}`,
+      details: `Converted to invoice ${invoiceNumber} (₹${totalAmt}) by ${userName}`,
       timestamp: new Date(),
     });
     await prop.save();
 
-    // Log Activity
-    await Activity.create({
-      type: 'Proposal',
-      lead: prop.lead,
-      client: prop.client,
-      user: userId,
-      userName,
-      title: `${prop.documentType} ${prop.proposalNumber} Converted to Invoice`,
-      notes: `Converted to invoice. Total: ₹${prop.total}`,
-      outcome: 'Converted',
-    });
+    await Promise.all([
+      Activity.create({
+        type: 'Proposal',
+        lead: prop.lead,
+        client: prop.client,
+        user: userId,
+        userName,
+        title: `${prop.documentType} ${prop.proposalNumber} Converted to Invoice ${invoiceNumber}`,
+        notes: `Created invoice ${invoiceNumber}. Total: ₹${totalAmt}`,
+        outcome: 'Converted',
+      }),
+      FinanceAudit.create({
+        action: 'Proposal Converted to Invoice',
+        entityType: 'Invoice',
+        entityId: newInvoice._id,
+        reference: invoiceNumber,
+        performedBy: userId,
+        performedByName: userName,
+        amount: totalAmt,
+        reason: `Converted from ${prop.documentType || 'Proposal'} ${prop.proposalNumber} via BD workspace`,
+      }).catch(() => null),
+    ]);
 
-    return this.getProposalDetails(prop._id, user);
+    const details = await this.getProposalDetails(prop._id, user);
+    return { ...details, invoice: newInvoice };
   }
 
   // ─────────────────────────────────────────────────────────────
@@ -9291,6 +9387,507 @@ export class BDService {
 
     await handover.save();
     return { success: true, message: 'Handover archived successfully' };
+  }
+
+  // ─────────────────────────────────────────────────────────────
+  // 13. LEADS AI ASSISTANT & CLIENT AI INSIGHTS ENDPOINTS
+  // ─────────────────────────────────────────────────────────────
+  static scoreLeadForAI(lead, now = new Date()) {
+    const refContact = lead.lastContact || lead.updatedAt || lead.createdAt;
+    const daysSinceContact = refContact
+      ? Math.max(0, Math.floor((now - new Date(refContact).getTime()) / (1000 * 60 * 60 * 24)))
+      : 0;
+
+    let score = Number(lead.leadScore) || 0;
+    if (!score) {
+      score = 35;
+      const stageBoost = {
+        Negotiation: 30,
+        Proposal: 25,
+        Quotation: 25,
+        Meeting: 18,
+        Qualified: 15,
+        Contacted: 10,
+        New: 5,
+      };
+      score += stageBoost[lead.status] || 0;
+      const priorityBoost = { Urgent: 20, High: 15, Medium: 8, Low: 0 };
+      score += priorityBoost[lead.priority] || 0;
+      const val = Number(lead.estimatedValue) || 0;
+      if (val >= 200000) score += 15;
+      else if (val >= 75000) score += 10;
+      else if (val >= 25000) score += 5;
+      if (daysSinceContact >= 14) score -= 12;
+      else if (daysSinceContact >= 7) score -= 6;
+    }
+    score = Math.max(10, Math.min(100, Math.round(score)));
+    const grade = score >= 80 ? 'A' : score >= 65 ? 'B' : score >= 45 ? 'C' : 'D';
+
+    const endOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+    const hasDueFollowUp = lead.nextFollowUp && new Date(lead.nextFollowUp) <= endOfToday;
+    const isStalled = daysSinceContact >= 7;
+    const isUrgent = Boolean(
+      hasDueFollowUp ||
+      (lead.status === 'New' && daysSinceContact >= 2) ||
+      (['High', 'Urgent'].includes(lead.priority) && isStalled)
+    );
+
+    return {
+      ...lead,
+      leadScore: score,
+      grade,
+      daysSinceContact,
+      isStalled,
+      hasDueFollowUp: Boolean(hasDueFollowUp),
+      isUrgent,
+    };
+  }
+
+  static async getLeadsRecommendationsOverview(user) {
+    const scope = this.leadScope(user);
+    const now = new Date();
+
+    const rawLeads = await Lead.find({
+      ...scope,
+      isArchived: { $ne: true },
+      status: { $nin: ['Won', 'Lost', 'Converted', 'Unqualified'] },
+    })
+      .populate('owner', 'firstName lastName email')
+      .sort({ updatedAt: -1 })
+      .lean();
+
+    const leads = rawLeads.map((l) => this.scoreLeadForAI(l, now));
+    const urgentAttention = leads.filter((l) => l.isUrgent);
+    const highPotential = leads.filter((l) => l.grade === 'A' || l.grade === 'B');
+    const stalledLeads = leads.filter((l) => l.isStalled);
+    const followUpRequired = leads.filter((l) => l.hasDueFollowUp);
+
+    return {
+      summary: {
+        attentionCount: urgentAttention.length,
+        highPotentialCount: highPotential.length,
+        stalledCount: stalledLeads.length,
+        followUpCount: followUpRequired.length,
+        totalOpenCount: leads.length,
+      },
+      leads,
+      urgentAttention,
+      highPotential,
+      stalledLeads,
+      followUpRequired,
+    };
+  }
+
+  static async generateLeadRecommendation(leadId, actionType = 'follow_up', user) {
+    if (!mongoose.Types.ObjectId.isValid(leadId)) throw createValidationError('Invalid lead ID');
+    const lead = await Lead.findById(leadId).populate('owner', 'firstName lastName email').lean();
+    if (!lead) throw createNotFoundError('Lead not found');
+
+    const scored = this.scoreLeadForAI(lead);
+    const name = lead.name || 'Prospect';
+    const company = lead.company || 'Direct Inquiry';
+    const service = lead.interestedService || lead.requirement || 'Full-Stack IT & Digital Solutions';
+    const valStr = `₹${(Number(lead.estimatedValue) || 0).toLocaleString('en-IN')}`;
+    const contactRef = lead.contactPerson || name;
+
+    const templates = {
+      closing: {
+        title: `Closing Strategy • ${company}`,
+        recommendedAction: `Conduct a final commercial alignment call with ${contactRef} to lock scope and payment milestones (${valStr}).`,
+        why: `Lead ${lead.leadCode || ''} is currently in '${lead.status}' stage (${scored.leadScore}/100 score, Grade ${scored.grade}). Timely decision-maker alignment prevents competitor slip.`,
+        suggestedScriptOrAgenda: `Hi ${contactRef}, thank you for reviewing our proposal for ${service}. We have team availability reserved for your kickoff this month. Let's connect for 15 minutes tomorrow to finalize milestone schedule and get started.`,
+        recommendedFollowUp: 'Within 24 Hours',
+      },
+      proposal: {
+        title: `Proposal Readiness & Scope Pitch • ${company}`,
+        recommendedAction: `Prepare an itemized commercial proposal tailored to ${service} with 2 pricing tiers.`,
+        why: `Multi-option proposals shorten negotiation cycles and increase deal close rate for ${lead.industry || 'B2B'} buyers.`,
+        suggestedScriptOrAgenda: `Hello ${contactRef}, based on our discovery notes on ${service}, I have structured two implementation roadmaps (Core Launch vs Growth Retainer). Let's walk through deliverables and ROI timeline on a quick call.`,
+        recommendedFollowUp: 'Within 48 Hours',
+      },
+      qualification: {
+        title: `Discovery & BANT Qualification • ${company}`,
+        recommendedAction: `Verify decision-maker authority, budget window (${valStr}), and target go-live timeline.`,
+        why: `Qualifying budget and timeline upfront keeps pipeline forecasts accurate and speeds conversion from '${lead.status}'.`,
+        suggestedScriptOrAgenda: `Hi ${contactRef}, thanks for connecting regarding ${service}. To prepare an accurate architecture and estimate for ${company}, could we cover 3 quick items: target launch date, key technical goals, and key stakeholders involved?`,
+        recommendedFollowUp: 'Within 24–48 Hours',
+      },
+      reengage: {
+        title: `Stalled Lead Revival Playbook • ${company}`,
+        recommendedAction: `Send a value-first check-in referencing ${company}'s goals after ${scored.daysSinceContact} day(s) without touchpoint.`,
+        why: `No direct activity recorded for ${scored.daysSinceContact} days. Value-based outreach revives silent deals far better than generic follow-ups.`,
+        suggestedScriptOrAgenda: `Hi ${contactRef}, hope things are moving well at ${company}. While reviewing ${service} benchmarks for similar clients, I put together a brief 3-point checklist you might find helpful even if timelines shifted. Open to a quick 10-min sync this week?`,
+        recommendedFollowUp: 'Immediate Outreach Today',
+      },
+      follow_up: {
+        title: `Next Best Follow-Up Action • ${company}`,
+        recommendedAction: `Reach out via phone + WhatsApp/Email to advance '${lead.name}' from '${lead.status}' stage.`,
+        why: `Priority is '${lead.priority}' with estimated potential of ${valStr} (${scored.daysSinceContact}d since last contact).`,
+        suggestedScriptOrAgenda: `Hi ${contactRef}, following up on our discussion around ${service} for ${company}. Do you have any questions on deliverables or timeline before we move to the next step?`,
+        recommendedFollowUp: scored.hasDueFollowUp ? 'Due Today' : 'Within 24–48 Hours',
+      },
+    };
+
+    const selected = templates[actionType] || templates.follow_up;
+
+    return {
+      leadId: lead._id,
+      leadCode: lead.leadCode || '',
+      leadName: name,
+      company,
+      leadScore: scored.leadScore,
+      grade: scored.grade,
+      actionType,
+      contextSummary: `Stage: ${lead.status} • Priority: ${lead.priority} • Value: ${valStr} • Last contact: ${scored.daysSinceContact}d ago`,
+      potentialService: service,
+      ...selected,
+    };
+  }
+
+  static async handleLeadsAIChat({ query, leadId } = {}, user) {
+    const overview = await this.getLeadsRecommendationsOverview(user);
+    const { summary, leads, urgentAttention, highPotential, stalledLeads, followUpRequired } = overview;
+    const text = String(query || '').toLowerCase().trim();
+    const fmtINR = (v) => `₹${(Number(v) || 0).toLocaleString('en-IN')}`;
+
+    let reply = '';
+
+    if (leadId && mongoose.Types.ObjectId.isValid(leadId)) {
+      const target = leads.find((l) => String(l._id) === String(leadId));
+      if (target) {
+        const rec = await this.generateLeadRecommendation(target._id, 'follow_up', user);
+        reply =
+          `### 🎯 Lead Brief: **${target.name}** (${target.company || 'Direct'})\n\n` +
+          `- **Code & Stage**: \`${target.leadCode || 'LD'}\` • \`${target.status}\` (Priority: **${target.priority}**)\n` +
+          `- **AI Score**: **${target.leadScore}/100** (Grade ${target.grade})\n` +
+          `- **Estimated Value**: ${fmtINR(target.estimatedValue)}\n` +
+          `- **Last Contact**: ${target.daysSinceContact} day(s) ago\n\n` +
+          `**Recommended Action**: ${rec.recommendedAction}\n\n` +
+          `**Suggested Outreach**: "${rec.suggestedScriptOrAgenda}"`;
+        return { reply, leadId: target._id };
+      }
+    }
+
+    if (text.includes('follow') || text.includes('today') || text.includes('call first') || text.includes('urgent')) {
+      const list = (followUpRequired.length ? followUpRequired : urgentAttention).slice(0, 5);
+      reply =
+        `### ⚡ Priority Outreach Queue\n\n` +
+        `- **Due Today / Overdue**: **${summary.followUpCount}** lead(s)\n` +
+        `- **Attention Needed Total**: **${summary.attentionCount}** lead(s)\n\n` +
+        (list.length
+          ? list.map((l) => `- **${l.name}** (${l.company || 'Direct'}) — \`${l.status}\`, ${fmtINR(l.estimatedValue)}, Score ${l.leadScore}/100`).join('\n')
+          : 'No overdue follow-ups right now — pipeline outreach is up to date.');
+    } else if (text.includes('stalled') || text.includes('inactive') || text.includes('7 day')) {
+      const list = stalledLeads.slice(0, 5);
+      reply =
+        `### 🚨 Stalled Leads Alert (7+ Days Inactive)\n\n` +
+        `Found **${summary.stalledCount}** stalled active lead(s):\n\n` +
+        (list.length
+          ? list.map((l) => `- **${l.name}** (${l.company || 'Direct'}) — **${l.daysSinceContact}d** since contact • Stage: \`${l.status}\` • ${fmtINR(l.estimatedValue)}`).join('\n')
+          : 'Zero stalled leads detected — every active lead has recent engagement.');
+    } else if (text.includes('high') || text.includes('value') || text.includes('priority') || text.includes('top')) {
+      const sorted = [...highPotential].sort((a, b) => (Number(b.estimatedValue) || 0) - (Number(a.estimatedValue) || 0)).slice(0, 5);
+      reply =
+        `### ⭐ High-Potential & High-Value Leads\n\n` +
+        `Showing **${sorted.length}** of **${summary.highPotentialCount}** Grade A/B leads:\n\n` +
+        (sorted.length
+          ? sorted.map((l) => `- **${l.name}** (${l.company || 'Direct'}) — **${fmtINR(l.estimatedValue)}** • Score ${l.leadScore}/100 (Grade ${l.grade})`).join('\n')
+          : 'No Grade A/B leads scored yet. Update lead values and qualifications to rank opportunities.');
+    } else if (text.includes('proposal') || text.includes('conversion') || text.includes('improve')) {
+      const propLeads = leads.filter((l) => ['Proposal', 'Quotation', 'Negotiation'].includes(l.status));
+      reply =
+        `### 📈 Proposal & Negotiation Conversion Focus\n\n` +
+        `- **Active Proposal / Negotiation Leads**: **${propLeads.length}**\n` +
+        `- **Pipeline Action**: Lock clear validity dates, split milestone terms (50/30/20), and follow up within 48 hours of sending proposals.\n\n` +
+        (propLeads.slice(0, 4).map((l) => `- **${l.name}** (${l.company || 'Direct'}) — \`${l.status}\` • ${fmtINR(l.estimatedValue)}`).join('\n') || 'No leads currently in Proposal or Negotiation stages.');
+    } else {
+      const totalVal = leads.reduce((s, l) => s + (Number(l.estimatedValue) || 0), 0);
+      reply =
+        `### 📊 Live Leads AI Summary\n\n` +
+        `- **Active Open Leads**: **${summary.totalOpenCount}** (Total Est. Value: **${fmtINR(totalVal)}**)\n` +
+        `- **Attention Needed**: **${summary.attentionCount}** • **High Potential (Grade A/B)**: **${summary.highPotentialCount}**\n` +
+        `- **Stalled (7+ days)**: **${summary.stalledCount}** • **Due Follow-ups**: **${summary.followUpCount}**\n\n` +
+        `Ask about *"today's follow-ups"*, *"stalled leads"*, *"high-value opportunities"*, or *"proposal conversion advice"*.`;
+    }
+
+    return { reply, leadId: leadId || null };
+  }
+
+  static async getClientAIInsights(clientId, user) {
+    if (!mongoose.Types.ObjectId.isValid(clientId)) throw createValidationError('Invalid client ID');
+    const client = await Client.findById(clientId).populate('owner', 'firstName lastName email').lean();
+    if (!client) throw createNotFoundError('Client not found');
+
+    const now = new Date();
+    const [invoices, deals, proposals, activities] = await Promise.all([
+      Invoice.find({ client: client._id }).sort({ dueDate: 1 }).lean(),
+      Deal.find({ client: client._id }).sort({ updatedAt: -1 }).lean(),
+      Proposal.find({ client: client._id, isArchived: { $ne: true } }).sort({ createdAt: -1 }).lean(),
+      Activity.find({ client: client._id }).sort({ createdAt: -1 }).limit(25).lean(),
+    ]);
+
+    const openInvoices = invoices.filter((inv) => !['Paid', 'Cancelled', 'Credited'].includes(inv.status) && (Number(inv.balance) || Number(inv.total) - (Number(inv.paidAmount) || 0)) > 0);
+    const getBalance = (inv) => (inv.balance !== undefined && inv.balance !== null ? Number(inv.balance) : Math.max(0, (Number(inv.total) || Number(inv.amount) || 0) - (Number(inv.paidAmount) || 0)));
+
+    const overdueInvoices = openInvoices
+      .filter((inv) => inv.dueDate && new Date(inv.dueDate) < now)
+      .map((inv) => ({
+        id: inv._id,
+        invoiceNumber: inv.invoiceNumber,
+        dueDate: inv.dueDate,
+        balance: getBalance(inv),
+        daysOverdue: Math.max(1, Math.floor((now - new Date(inv.dueDate).getTime()) / (1000 * 60 * 60 * 24))),
+      }));
+
+    const outstandingBalance = openInvoices.reduce((s, inv) => s + getBalance(inv), 0);
+    const overdueBalance = overdueInvoices.reduce((s, inv) => s + inv.balance, 0);
+
+    const lastAct = activities[0];
+    const lastInteractionDate = client.lastContact || lastAct?.createdAt || client.createdAt;
+    const daysAgo = lastInteractionDate
+      ? Math.max(0, Math.floor((now - new Date(lastInteractionDate).getTime()) / (1000 * 60 * 60 * 24)))
+      : 0;
+
+    const pendingFollowUps = activities.filter((a) => !['Completed', 'Cancelled'].includes(a.status) && a.nextFollowUpDate);
+    const nextFollowUpAct = pendingFollowUps.sort((a, b) => new Date(a.nextFollowUpDate) - new Date(b.nextFollowUpDate))[0];
+    const overdueFollowUpsCount = pendingFollowUps.filter((a) => new Date(a.nextFollowUpDate) < now).length;
+
+    const computedHealth = this.computeClientHealth(client, {
+      lastActivityDate: lastInteractionDate,
+      hasOverdueInvoices: overdueInvoices.length > 0,
+      overdueInvoicesCount: overdueInvoices.length,
+      overdueFollowUpsCount,
+    });
+
+    const contractValue = Number(client.dealValue) || deals.filter((d) => d.stage === 'Won').reduce((s, d) => s + (Number(d.finalValue) || 0), 0);
+    const ownerName = client.owner ? `${client.owner.firstName || ''} ${client.owner.lastName || ''}`.trim() || client.owner.email : 'Unassigned';
+
+    // Payment Insights
+    const paymentFindings = [];
+    if (overdueInvoices.length > 0) {
+      paymentFindings.push({
+        id: 'pay-overdue',
+        title: `${overdueInvoices.length} Overdue Invoice(s) Requiring Recovery`,
+        severity: 'critical',
+        reason: `Total overdue receivables stand at ₹${overdueBalance.toLocaleString('en-IN')} across ${overdueInvoices.length} invoice(s).`,
+        recommendedAction: 'Issue formal payment reminder and schedule settlement call with client accounts team.',
+        invoices: overdueInvoices,
+      });
+    } else if (outstandingBalance > 0) {
+      paymentFindings.push({
+        id: 'pay-pending',
+        title: 'Open Receivables Within Payment Terms',
+        severity: 'normal',
+        reason: `₹${outstandingBalance.toLocaleString('en-IN')} is currently open across ${openInvoices.length} invoice(s) with zero overdue items.`,
+        recommendedAction: 'Confirm upcoming due dates during your next regular client check-in.',
+        invoices: openInvoices.slice(0, 4).map((inv) => ({ id: inv._id, invoiceNumber: inv.invoiceNumber, dueDate: inv.dueDate, balance: getBalance(inv), daysOverdue: 0 })),
+      });
+    } else {
+      paymentFindings.push({
+        id: 'pay-clear',
+        title: 'Clean Receivable Standing',
+        severity: 'low',
+        reason: `No unpaid balances found across ${invoices.length} invoice record(s).`,
+        recommendedAction: 'Leverage strong billing history to propose multi-quarter retainer expansion.',
+      });
+    }
+
+    // Follow-up Insights
+    const followUpFindings = [];
+    if (overdueFollowUpsCount > 0 || daysAgo > 21) {
+      followUpFindings.push({
+        id: 'fu-gap',
+        title: daysAgo > 21 ? `Engagement Gap (${daysAgo} Days Silent)` : `${overdueFollowUpsCount} Overdue Follow-Up Task(s)`,
+        severity: daysAgo > 45 || overdueFollowUpsCount >= 2 ? 'high' : 'medium',
+        reason: daysAgo > 21
+          ? `Last documented touchpoint was ${daysAgo} day(s) ago.`
+          : `There are ${overdueFollowUpsCount} scheduled follow-up action(s) past due.`,
+        recommendedAction: 'Schedule a check-in call within 48 hours to maintain account momentum.',
+      });
+    } else {
+      followUpFindings.push({
+        id: 'fu-healthy',
+        title: 'Consistent Communication Cadence',
+        severity: 'low',
+        reason: `Most recent interaction was ${daysAgo} day(s) ago (${activities.length} total activities tracked).`,
+        recommendedAction: 'Continue regular milestone updates and pre-book next QBR.',
+      });
+    }
+
+    // Contract & Renewal Insights
+    const contractFindings = [];
+    const thirtyDaysLater = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
+    const expiringSubs = (client.activeSubscriptions || []).filter((s) => s.renewalDate && new Date(s.renewalDate) <= thirtyDaysLater);
+    const activeProps = proposals.filter((p) => ['Sent', 'Under Review', 'Draft'].includes(p.status));
+    if (expiringSubs.length > 0) {
+      contractFindings.push({
+        id: 'ctr-renewal',
+        title: `${expiringSubs.length} Subscription Renewal(s) Due Within 30 Days`,
+        severity: 'high',
+        reason: `Service renewal approaching for ${expiringSubs.map((s) => s.name).join(', ')}.`,
+        recommendedAction: 'Initiate renewal commercial discussion and multi-year retention incentive.',
+      });
+    }
+    if (activeProps.length > 0) {
+      contractFindings.push({
+        id: 'ctr-prop',
+        title: `${activeProps.length} Open Proposal(s) Awaiting Decision`,
+        severity: 'medium',
+        reason: `Latest proposal ${activeProps[0].proposalNumber} (₹${(Number(activeProps[0].total) || 0).toLocaleString('en-IN')}) is in '${activeProps[0].status}' status.`,
+        recommendedAction: 'Follow up with decision-maker to clear commercial questions and convert.',
+      });
+    }
+    if (contractFindings.length === 0) {
+      contractFindings.push({
+        id: 'ctr-base',
+        title: 'Active Contract Baseline Stable',
+        severity: 'low',
+        reason: `${(client.activeSubscriptions || []).length} subscription(s) and ${proposals.length} historical proposal(s) recorded.`,
+        recommendedAction: 'Review quarterly deliverable value and introduce next-tier support plans.',
+      });
+    }
+
+    // Business Opportunities
+    const businessOpportunities = [];
+    const openDeals = deals.filter((d) => !['Won', 'Lost'].includes(d.stage));
+    openDeals.slice(0, 2).forEach((d, idx) => {
+      businessOpportunities.push({
+        id: `opp-deal-${idx}`,
+        type: 'confirmed_pipeline',
+        title: d.title,
+        dataBasis: `Open deal (${d.stage}) valued at ₹${(Number(d.finalValue) || 0).toLocaleString('en-IN')}.`,
+        recommendedNextMove: 'Confirm commercial sign-off timeline and align delivery team.',
+      });
+    });
+
+    const expRec = await this.generateClientRecommendation(client._id, 'upsell', user);
+    businessOpportunities.push({
+      id: 'opp-expand-1',
+      type: 'expansion_play',
+      title: expRec.potentialService || 'Managed Support & Growth Retainer',
+      dataBasis: expRec.why,
+      recommendedNextMove: expRec.recommendedAction,
+    });
+
+    // Prioritized Recommended Actions
+    const recommendedActions = [];
+    let prio = 1;
+    if (overdueInvoices.length > 0) {
+      recommendedActions.push({
+        id: 'act-recovery',
+        priority: prio++,
+        urgency: 'urgent',
+        title: `Recover ₹${overdueBalance.toLocaleString('en-IN')} Overdue Balance`,
+        reason: `${overdueInvoices.length} invoice(s) past due date.`,
+        details: `Oldest overdue: ${overdueInvoices[0].invoiceNumber} (${overdueInvoices[0].daysOverdue}d overdue).`,
+        actionKey: 'manage_client',
+        actionLabel: 'Open Client Finance',
+      });
+    }
+    if (daysAgo > 14 || !nextFollowUpAct) {
+      recommendedActions.push({
+        id: 'act-followup',
+        priority: prio++,
+        urgency: daysAgo > 30 ? 'high' : 'medium',
+        title: 'Schedule Executive Check-In Call',
+        reason: nextFollowUpAct ? `Last contact was ${daysAgo}d ago.` : 'No upcoming follow-up is currently scheduled.',
+        details: `Contact: ${client.contactPerson || client.name}`,
+        actionKey: 'schedule_followup',
+        actionLabel: 'Schedule Follow-up',
+      });
+    }
+    const talkRec = await this.generateClientRecommendation(client._id, 'follow_up', user);
+    recommendedActions.push({
+      id: 'act-script',
+      priority: prio++,
+      urgency: 'normal',
+      title: 'Outreach Expansion Pitch',
+      reason: 'Strengthen client retention and surface cross-sell demand.',
+      actionKey: 'copy_script',
+      actionLabel: 'Copy Pitch Script',
+      script: talkRec.suggestedDiscussion,
+    });
+
+    return {
+      summary: {
+        _id: client._id,
+        clientCode: client.clientCode || `CL-${String(client._id).slice(-4).toUpperCase()}`,
+        name: client.name,
+        company: client.company || client.name,
+        status: client.status || 'Active',
+        health: computedHealth.health === 'Needs Attention' ? 'Attention' : computedHealth.health,
+        healthReason: computedHealth.reason,
+        ownerName,
+        industry: client.industry || 'IT & Digital Services',
+        contactPerson: client.contactPerson || client.name,
+        paymentTerms: client.paymentTerms || 30,
+        contractValue,
+        outstandingBalance,
+        overdueBalance,
+        lastInteraction: {
+          daysAgo,
+          date: lastInteractionDate,
+          type: lastAct?.type || 'Account Update',
+        },
+        nextFollowUp: nextFollowUpAct
+          ? { date: nextFollowUpAct.nextFollowUpDate, title: nextFollowUpAct.title || nextFollowUpAct.nextAction || 'Scheduled Follow-up' }
+          : (client.nextFollowUp ? { date: client.nextFollowUp, title: 'Scheduled Client Follow-up' } : null),
+      },
+      paymentInsights: { findings: paymentFindings },
+      followUpInsights: { findings: followUpFindings },
+      contractInsights: { findings: contractFindings },
+      businessOpportunities,
+      recommendedActions,
+    };
+  }
+
+  static async handleClientAIChat(clientId, query, user) {
+    const insights = await this.getClientAIInsights(clientId, user);
+    const { summary, paymentInsights, followUpInsights, contractInsights, businessOpportunities } = insights;
+    const text = String(query || '').toLowerCase().trim();
+    const fmtINR = (v) => `₹${(Number(v) || 0).toLocaleString('en-IN')}`;
+    const sources = ['Client Master Record', 'Invoices Ledger', 'Activities Timeline'];
+
+    let response = '';
+    if (text.includes('payment') || text.includes('outstanding') || text.includes('invoice') || text.includes('due')) {
+      const f = paymentInsights.findings[0];
+      response =
+        `### 💳 Payment & Receivables Status for **${summary.company}**\n\n` +
+        `- **Contract Value**: ${fmtINR(summary.contractValue)}\n` +
+        `- **Outstanding Balance**: ${fmtINR(summary.outstandingBalance)} (**Overdue**: ${fmtINR(summary.overdueBalance)})\n` +
+        `- **Finding**: ${f?.title} — ${f?.reason}\n` +
+        `- **Recommended Next Move**: ${f?.recommendedAction}`;
+    } else if (text.includes('follow') || text.includes('attention') || text.includes('health') || text.includes('risk')) {
+      const f = followUpInsights.findings[0];
+      response =
+        `### 📞 Relationship Health & Outreach for **${summary.company}**\n\n` +
+        `- **Health Status**: **${summary.health}** (${summary.healthReason})\n` +
+        `- **Last Interaction**: ${summary.lastInteraction.daysAgo} day(s) ago (${summary.lastInteraction.type})\n` +
+        `- **Next Scheduled**: ${summary.nextFollowUp ? `${new Date(summary.nextFollowUp.date).toLocaleDateString('en-IN')} — ${summary.nextFollowUp.title}` : 'None scheduled'}\n` +
+        `- **Focus**: ${f?.recommendedAction}`;
+    } else if (text.includes('contract') || text.includes('renewal') || text.includes('proposal')) {
+      const f = contractInsights.findings[0];
+      response =
+        `### 📄 Contract & Proposal Status for **${summary.company}**\n\n` +
+        `- **Primary Finding**: ${f?.title}\n` +
+        `- **Details**: ${f?.reason}\n` +
+        `- **Recommended Action**: ${f?.recommendedAction}`;
+      sources.push('Proposals & Subscriptions');
+    } else if (text.includes('cross-sell') || text.includes('upsell') || text.includes('opportunit') || text.includes('pitch')) {
+      response =
+        `### 💡 Expansion Opportunities for **${summary.company}**\n\n` +
+        businessOpportunities.map((bo) => `- **${bo.title}**: ${bo.dataBasis} _Next Move:_ ${bo.recommendedNextMove}`).join('\n');
+      sources.push('Industry Expansion Matrix');
+    } else {
+      response =
+        `### 🤖 Executive Account Brief: **${summary.company}** (\`${summary.clientCode}\`)\n\n` +
+        `- **Status & Health**: ${summary.status} / **${summary.health}** (${summary.healthReason})\n` +
+        `- **Contract Value**: ${fmtINR(summary.contractValue)} • **Outstanding**: ${fmtINR(summary.outstandingBalance)}\n` +
+        `- **Last Contact**: ${summary.lastInteraction.daysAgo}d ago\n\n` +
+        `Ask me about *outstanding payments*, *follow-up priorities*, *contract renewals*, or *cross-sell opportunities*.`;
+    }
+
+    return { response, sources };
   }
 }
 

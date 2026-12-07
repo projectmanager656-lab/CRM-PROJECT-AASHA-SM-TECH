@@ -6,6 +6,11 @@ import { NON_TECH_LEAD_DEPARTMENTS } from '../../../../../config/departments';
 import MessageDropdown from '../../../../../components/messaging/MessageDropdown';
 import LogoutConfirmModal from '../../../../../components/common/LogoutConfirmModal';
 import AdminLayout from '../../../AdminDashboard/components/AdminLayout';
+import {
+  getUserFullName,
+  getUserInitials,
+  getUserRoleLabel,
+} from '../../../../../utils/profileUtils';
 import './UserLayout.css';
 
 const defaultNavItems = [
@@ -270,20 +275,11 @@ export default function UserLayout({ children, pageTitle, pageSubtitle = 'Employ
     return () => document.removeEventListener('mousedown', handler);
   }, [showProfileMenu]);
 
-  const fullName = user?.firstName && user?.lastName
-    ? `${user.firstName} ${user.lastName}`
-    : user?.firstName || user?.email || 'Employee';
+  const fullName = getUserFullName(user);
 
-  const roleLabel = user?.role
-    ? user.role.replace('_', ' ').replace(/\b\w/g, (char) => char.toUpperCase())
-    : 'Employee';
+  const roleLabel = getUserRoleLabel(user);
 
-  const initials = fullName
-    .split(' ')
-    .map((part) => part.charAt(0))
-    .join('')
-    .slice(0, 2)
-    .toUpperCase();
+  const initials = getUserInitials(fullName);
 
   if (
     (user?.role === 'admin' || user?.role === 'super_admin') &&

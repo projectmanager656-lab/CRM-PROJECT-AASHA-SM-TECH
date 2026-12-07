@@ -92,14 +92,9 @@
   background: transparent;
 }
 
-.user-sidebar-section-title {
-  font-size: 11px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: #64748B;
-  padding: 10px 10px 4px 10px;
-  margin-top: 4px;
+.user-sidebar-nav::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.45);
+  border-radius: 999px;
 }
 
 .user-nav-item {
@@ -290,22 +285,31 @@
 .user-layout-actions {
   display: flex;
   align-items: center;
-  gap: 1.15rem;
+  justify-content: flex-end;
+  gap: 0.75rem;
   flex-wrap: wrap;
+}
+
+.user-topbar-icons {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-shrink: 0;
 }
 
 .user-search-box {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
-  width: 380px;
+  gap: 0.55rem;
+  flex: 1 1 300px;
+  width: clamp(280px, 34vw, 540px);
   max-width: 100%;
   padding: 0.35rem 0.85rem;
-  border-radius: 8px;
+  border-radius: 10px;
   background: #f8fafc;
   border: 1px solid #e2e8f0;
   color: #64748b;
-  transition: all 0.18s ease;
+  transition: all 0.22s cubic-bezier(0.22, 1, 0.36, 1);
   min-height: 2.25rem;
   height: 2.25rem;
 }
@@ -313,7 +317,7 @@
 .user-search-box:focus-within {
   border-color: #ea580c;
   background: #ffffff;
-  box-shadow: 0 0 0 2px rgba(234, 88, 12, 0.12);
+  box-shadow: 0 0 0 3px rgba(234, 88, 12, 0.12);
 }
 
 .user-search-box svg {
@@ -380,7 +384,7 @@
   background: #2563eb;
 }
 
-/* ─── Top-Bar Hover Tooltips ─── */
+/* ─── Top-Bar Hover Tooltips (Zero Animation Delay, Instant Hover) ─── */
 .topbar-tooltip-wrap {
   position: relative;
   display: inline-flex;
@@ -393,7 +397,7 @@
   position: absolute;
   top: calc(100% + 8px);
   left: 50%;
-  transform: translateX(-50%) translateY(-4px);
+  transform: translateX(-50%);
   background: #0f172a;
   color: #ffffff;
   font-size: 0.72rem;
@@ -404,9 +408,10 @@
   pointer-events: none;
   opacity: 0;
   visibility: hidden;
-  transition: opacity 0.15s ease, transform 0.15s ease, visibility 0.15s;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
-  z-index: 1000;
+  transition: none !important;
+  animation: none !important;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.22);
+  z-index: 10000;
   letter-spacing: 0.01em;
   line-height: 1.2;
 }
@@ -416,22 +421,25 @@
   position: absolute;
   top: calc(100% + 3px);
   left: 50%;
-  transform: translateX(-50%) translateY(-4px);
+  transform: translateX(-50%);
   border-width: 0 5px 5px 5px;
   border-style: solid;
   border-color: transparent transparent #0f172a transparent;
   pointer-events: none;
   opacity: 0;
   visibility: hidden;
-  transition: opacity 0.15s ease, transform 0.15s ease, visibility 0.15s;
-  z-index: 1000;
+  transition: none !important;
+  animation: none !important;
+  z-index: 10000;
 }
 
 .topbar-tooltip-wrap[data-tooltip]:hover::after,
 .topbar-tooltip-wrap[data-tooltip]:hover::before {
-  opacity: 1;
-  visibility: visible;
-  transform: translateX(-50%) translateY(0);
+  opacity: 1 !important;
+  visibility: visible !important;
+  transform: translateX(-50%) !important;
+  transition: none !important;
+  animation: none !important;
 }
 
 .user-page-body {
@@ -528,8 +536,12 @@
 
   .user-layout-actions {
     width: 100%;
-    justify-content: flex-start;
-    gap: 0.85rem;
+    justify-content: space-between;
+    gap: 0.65rem;
+  }
+
+  .ul-profile-copy {
+    display: none;
   }
 
   .user-top-icon {
@@ -630,40 +642,103 @@
   flex-shrink: 0;
 }
 
-/* the avatar circle button — inherits user-top-icon sizing */
+/* dynamic profile chip trigger */
 .ul-profile-btn {
-  padding: 0;
-  overflow: hidden;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.3rem 0.68rem 0.3rem 0.38rem;
+  border-radius: 12px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  cursor: pointer;
+  transition: all 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+}
+
+.ul-profile-btn:hover,
+.ul-profile-btn.open {
+  background: #fffaf7;
+  border-color: rgba(234, 88, 12, 0.38);
+  box-shadow: 0 4px 12px rgba(234, 88, 12, 0.1);
+  transform: translateY(-1px);
+}
+
+.ul-profile-btn:hover .ul-profile-avatar {
+  transform: scale(1.04);
 }
 
 .ul-profile-avatar {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 100%;
-  height: 100%;
-  border-radius: 12px;
-  background: linear-gradient(135deg, #ea580c 0%, #c2410c 100%);
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #ea580c 0%, #9a3412 100%);
   color: #fff;
   font-size: 0.78rem;
   font-weight: 700;
   letter-spacing: 0.02em;
   user-select: none;
+  flex-shrink: 0;
+  box-shadow: 0 2px 8px rgba(234, 88, 12, 0.24);
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ul-profile-avatar img,
+.ul-profile-dropdown-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 50%;
+}
+
+.ul-profile-copy {
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+  min-width: 0;
+}
+
+.ul-profile-copy strong {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #0f172a;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 150px;
+}
+
+.ul-profile-copy span {
+  font-size: 0.68rem;
+  color: #64748b;
+  line-height: 1.2;
+  margin-top: 0.08rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 170px;
 }
 
 /* dropdown panel */
 .ul-profile-dropdown {
   position: absolute;
-  top: calc(100% + 8px);
+  top: calc(100% + 10px);
   right: 0;
-  min-width: 190px;
+  width: 265px;
   background: #ffffff;
   border: 1px solid #e2e8f0;
   border-radius: 14px;
-  box-shadow: 0 8px 28px rgba(15, 23, 42, 0.12), 0 2px 8px rgba(15, 23, 42, 0.06);
+  box-shadow: 0 16px 36px -6px rgba(15, 23, 42, 0.14), 0 4px 12px rgba(15, 23, 42, 0.05);
   z-index: 9999;
+  padding: 0.5rem;
   overflow: hidden;
-  animation: ul-dropdownOpen 0.18s ease both;
+  animation: ul-dropdownOpen 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
+  transform-origin: top right;
 }
 
 @keyframes ul-dropdownOpen {
@@ -682,20 +757,20 @@
 .ul-profile-dropdown-name {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 12px 14px;
+  gap: 0.7rem;
+  padding: 0.55rem 0.65rem;
 }
 
 .ul-profile-dropdown-avatar {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  width: 40px;
+  height: 40px;
   border-radius: 50%;
-  background: linear-gradient(135deg, #ea580c 0%, #c2410c 100%);
+  background: linear-gradient(135deg, #ea580c 0%, #9a3412 100%);
   color: #fff;
-  font-size: 0.72rem;
+  font-size: 0.85rem;
   font-weight: 700;
   flex-shrink: 0;
 }
@@ -713,7 +788,7 @@
 .ul-profile-dropdown-divider {
   height: 1px;
   background: #f1f5f9;
-  margin: 0;
+  margin: 0.3rem 0;
 }
 
 /* action rows */
@@ -722,7 +797,8 @@
   align-items: center;
   gap: 10px;
   width: 100%;
-  padding: 10px 14px;
+  padding: 0.52rem 0.65rem;
+  border-radius: 8px;
   background: transparent;
   border: none;
   cursor: pointer;
@@ -730,12 +806,13 @@
   font-weight: 500;
   color: #334155;
   text-align: left;
-  transition: background 0.15s ease, color 0.15s ease;
+  transition: background 0.16s ease, color 0.16s ease, transform 0.16s ease;
 }
 
 .ul-profile-dropdown-item:hover {
   background: #f8fafc;
   color: #0f172a;
+  transform: translateX(2px);
 }
 
 .ul-profile-dropdown-item svg {
@@ -773,6 +850,140 @@
 }
 
 /* ============================================================
+   IT DEPARTMENT SIDEBAR COMPACT PROFESSIONAL FIXED STYLING
+   ============================================================ */
+.user-layout-sidebar.it-sidebar {
+  padding: 12px 10px 12px 10px;
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  box-sizing: border-box;
+  gap: 0;
+  overflow: hidden !important;
+}
+
+.user-layout-sidebar.it-sidebar .user-employee-logo-container {
+  padding: 0.35rem 0.5rem;
+  margin-bottom: 0.35rem;
+  border-radius: 6px;
+  flex-shrink: 0;
+  background: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.user-layout-sidebar.it-sidebar .user-employee-logo {
+  height: 34px;
+  object-fit: contain;
+}
+
+.user-sidebar-nav.it-sidebar-nav {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(4px, 0.7vh, 6px);
+  margin-top: 0;
+  padding: 0;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden !important;
+  overflow-y: hidden !important;
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
+}
+
+.user-sidebar-nav.it-sidebar-nav::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+
+.it-sidebar-section-title {
+  color: #64748b !important;
+  font-size: 0.7rem !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.08em !important;
+  padding: 0.25rem 0.65rem 0.2rem !important;
+  margin: 0 0 2px 0 !important;
+  text-transform: uppercase;
+  user-select: none;
+  line-height: 1.2;
+}
+
+.user-nav-item.it-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  color: #94a3b8;
+  padding: clamp(7.5px, 1.1vh, 9.5px) 12px;
+  border-radius: 6px;
+  text-decoration: none;
+  font-size: clamp(14.8px, 1.6vh, 15.5px);
+  font-weight: 500;
+  line-height: 1.25;
+  transition: background-color 160ms ease, color 160ms ease;
+  min-height: clamp(37px, 4.4vh, 41px);
+  box-sizing: border-box;
+  background: transparent;
+  border-left: 3px solid transparent;
+}
+
+.user-nav-item.it-nav-item::before {
+  display: none !important;
+}
+
+.user-nav-item.it-nav-item:hover {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.user-nav-item.it-nav-item.active {
+  background: rgba(234, 88, 12, 0.16) !important;
+  color: #ffffff !important;
+  font-weight: 600;
+  border-left: 3px solid #E85D04 !important;
+  border-radius: 0 6px 6px 0;
+  padding-left: 9px;
+}
+
+.nav-item-icon.it-nav-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  min-width: 18px;
+  min-height: 18px;
+  flex-shrink: 0;
+  color: #94a3b8;
+  transition: transform 160ms ease, color 160ms ease;
+}
+
+.nav-item-icon.it-nav-icon svg {
+  width: 18px;
+  height: 18px;
+  display: block;
+}
+
+.user-nav-item.it-nav-item:hover .nav-item-icon.it-nav-icon {
+  color: #ffffff;
+  transform: scale(1.06);
+}
+
+.user-nav-item.it-nav-item.active .nav-item-icon.it-nav-icon {
+  color: #E85D04 !important;
+}
+
+.nav-item-text.it-nav-text {
+  font-size: clamp(14.8px, 1.6vh, 15.5px);
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.2;
+}
+
+/* ============================================================
    FINANCE SIDEBAR POLISH & TYPOGRAPHY SYSTEM
    Scoped to .finance-sidebar and .finance-shell
    Matches HR Dashboard visual standard & aesthetic
@@ -780,7 +991,8 @@
 
 .user-layout-sidebar.finance-sidebar {
   width: 270px;
-  background: #0B0F19; /* Deep dark slate matching HR Dashboard & Admin */
+  background: #0B0F19;
+  /* Deep dark slate matching HR Dashboard & Admin */
   color: #ffffff;
   padding: 14px 10px 14px 12px;
   display: flex;
@@ -947,67 +1159,3 @@
   letter-spacing: -0.01em;
   font-size: 14.5px;
 }
-
-/* ============================================================
-   FINANCE SIDEBAR FOOTER ANCHOR BADGE
-   Fills vertical baseline naturally with active system status
-   ============================================================ */
-.finance-sidebar-footer {
-  margin-top: auto;
-  padding: 10px 12px;
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid rgba(255, 255, 255, 0.06);
-  border-radius: 8px;
-  display: flex;
-  align-items: center;
-  flex-shrink: 0;
-  margin-top: 8px;
-}
-
-.fin-sidebar-footer-badge {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-}
-
-.fin-sidebar-status-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: #10B981;
-  box-shadow: 0 0 8px rgba(16, 185, 129, 0.7);
-  flex-shrink: 0;
-  animation: pulse-fin-dot 2.5s infinite ease-in-out;
-}
-
-@keyframes pulse-fin-dot {
-  0%, 100% {
-    opacity: 1;
-    transform: scale(1);
-  }
-  50% {
-    opacity: 0.55;
-    transform: scale(0.92);
-  }
-}
-
-.fin-sidebar-footer-info {
-  display: flex;
-  flex-direction: column;
-  line-height: 1.25;
-}
-
-.fin-sidebar-company-tag {
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.07em;
-  color: #F8FAFC;
-  text-transform: uppercase;
-}
-
-.fin-sidebar-edition {
-  font-size: 10.5px;
-  color: #64748B;
-  font-weight: 500;
-}

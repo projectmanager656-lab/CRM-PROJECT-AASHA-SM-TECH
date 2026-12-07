@@ -11,11 +11,15 @@ router.use(authenticateToken);
 router.get('/dashboard/metrics', BDController.getDashboardMetrics);
 
 // ── LEAD MANAGEMENT (full CRUD) ────────────────────────────────────────────
+router.get('/leads/recommendations/overview', BDController.getLeadsRecommendationsOverview);
+router.post('/leads/ai/chat', BDController.handleLeadsAIChat);
 router.get('/leads', BDController.listLeads);
 router.post('/leads', BDController.createLead);
 router.get('/leads/:id', BDController.getLeadDetails);
 router.put('/leads/:id', BDController.updateLead);
 router.delete('/leads/:id', BDController.deleteLead);
+router.post('/leads/:id/recommendations', BDController.getLeadRecommendation);
+router.get('/leads/:id/recommendations', BDController.getLeadRecommendation);
 router.patch('/leads/:id/assign', BDController.assignLead);
 router.post('/leads/:id/assign', BDController.assignLead);
 router.patch('/leads/:id/qualify', BDController.qualifyLead);
@@ -165,6 +169,8 @@ router.put('/clients/:id/services/:serviceId', BDController.updateClientService)
 router.delete('/clients/:id/services/:serviceId', BDController.deleteClientService);
 router.post('/clients/:id/recommendations', BDController.getClientRecommendation);
 router.get('/clients/:id/recommendations', BDController.getClientRecommendation);
+router.get('/clients/:id/ai/insights', BDController.getClientAIInsights);
+router.post('/clients/:id/ai/chat', BDController.handleClientAIChat);
 router.get('/clients/:id/projects', BDController.getClientProjects);
 router.get('/clients/:id/proposals', BDController.getClientProposals);
 router.get('/clients/:id/meetings', BDController.getClientMeetings);
