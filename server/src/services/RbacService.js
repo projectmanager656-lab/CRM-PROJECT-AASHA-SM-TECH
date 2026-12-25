@@ -4,7 +4,7 @@ import RolePermission from '../models/RolePermission.js';
 import SuperAdmin from '../models/SuperAdmin.js';
 import User from '../models/User.js';
 
-const models = { employee: User, admin: Admin, super_admin: SuperAdmin };
+const models = { employee: User, user: User, manager: User, admin: Admin, super_admin: SuperAdmin };
 
 export class RbacService {
   static async accountForToken(tokenUser) {
@@ -18,7 +18,8 @@ export class RbacService {
     // A number of pre-RBAC accounts do not yet have rbacRoleId populated.  Resolve
     // their account-type role so that they are governed by the persisted policy,
     // rather than receiving the former implicit legacy bypass.
-    const roleKey = account?.rbacRoleKey || tokenUser.role;
+    const fallbackRoleKey = ['user', 'manager'].includes(tokenUser.role) ? 'employee' : tokenUser.role;
+    const roleKey = account?.rbacRoleKey || fallbackRoleKey;
     const role = account?.rbacRoleId ? await Role.findById(account.rbacRoleId) : await Role.findOne({ key: roleKey, status: 'Active' });
     // Permission resolution is deliberately fail-closed. A missing/inactive role
     // must never turn into administrative access.
@@ -45,8 +46,8 @@ export class RbacService {
       const entries = account.customPermissions instanceof Map
         ? Array.from(account.customPermissions.entries())
         : typeof account.customPermissions.forEach === 'function'
-        ? Array.from(account.customPermissions.entries())
-        : Object.entries(account.customPermissions);
+          ? Array.from(account.customPermissions.entries())
+          : Object.entries(account.customPermissions);
       for (const [modKey, modPerms] of entries) {
         if (account?.accessStatus === 'Restricted') {
           const restricted = new Set((account.restrictedModules || []).map((m) => String(m).toLowerCase()));

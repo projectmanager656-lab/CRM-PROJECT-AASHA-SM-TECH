@@ -3,9 +3,99 @@ import Task from '../models/Task.js';
 import User from '../models/User.js';
 import Project from '../models/Project.js';
 import { createNotFoundError, createValidationError, createForbiddenError } from '../utils/apiError.js';
+import { effectiveDepartment, isHrDepartment } from '../middleware/auth.middleware.js';
+
+const escapeRegex = (val) => String(val || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 const isPrivilegedUser = (role, department) =>
-  ['admin', 'super_admin'].includes(role) || ['HR', 'HUMAN RESOURCES'].includes(String(department || '').toUpperCase());
+  ['admin', 'super_admin'].includes(String(role || '').trim().toLowerCase()) ||
+  isHrDepartment(department);
+
+const isUserPrivileged = (currentUser = null) =>
+  !currentUser || isPrivilegedUser(currentUser.role, effectiveDepartment(currentUser));
+
+const buildTaskVisibilityFilter = (currentUser = null) => {
+  if (isUserPrivileged(currentUser)) return {};
+  const rawUserId = currentUser.userId || currentUser._id;
+  if (!rawUserId || !mongoose.Types.ObjectId.isValid(rawUserId)) {
+    return { _id: null };
+  }
+  const userId = new mongoose.Types.ObjectId(rawUserId);
+  const dept = effectiveDepartment(currentUser);
+  const orClauses = [
+    { createdBy: userId },
+    { assignedBy: userId },
+    { assignedTo: userId },
+    { teamLead: userId },
+    { departmentCoordinator: userId },
+    { collaborators: userId },
+    { 'memberResponsibilities.user': userId },
+    { 'subtasks.assignedTo': userId },
+  ];
+  if (dept) {
+    orClauses.push({
+      assignmentType: 'Department',
+      department: { $regex: new RegExp(`^${escapeRegex(dept)}$`, 'i') },
+    });
+  }
+  return { $or: orClauses };
+};
+
+const mergeTaskFilters = (...parts) => {
+  const clean = parts.filter((p) => p && Object.keys(p).length > 0);
+  if (clean.length === 0) return {};
+  if (clean.length === 1) return clean[0];
+  return { $and: clean };
+};
+
+const extractId = (val) => {
+  if (!val) return '';
+  if (typeof val === 'object' && val._id) return String(val._id);
+  return String(val);
+};
+
+const canAccessTask = (task, currentUser = null) => {
+  if (!task) return false;
+  if (isUserPrivileged(currentUser)) return true;
+  const uid = extractId(currentUser?.userId || currentUser?._id);
+  if (!uid) return false;
+
+  if (
+    extractId(task.createdBy) === uid ||
+    extractId(task.assignedBy) === uid ||
+    extractId(task.teamLead) === uid ||
+    extractId(task.departmentCoordinator) === uid
+  ) {
+    return true;
+  }
+  if ((task.assignedTo || []).some((u) => extractId(u) === uid)) return true;
+  if ((task.collaborators || []).some((u) => extractId(u) === uid)) return true;
+  if ((task.memberResponsibilities || []).some((m) => extractId(m?.user) === uid)) return true;
+  if ((task.subtasks || []).some((st) => extractId(st?.assignedTo) === uid)) return true;
+
+  const userDept = effectiveDepartment(currentUser);
+  if (userDept && task.assignmentType === 'Department' && effectiveDepartment({ department: task.department }) === userDept) {
+    return true;
+  }
+  return false;
+};
+
+const assertTaskAccess = (task, currentUser = null) => {
+  if (!canAccessTask(task, currentUser)) {
+    throw createForbiddenError('Access denied: You do not have permission to access or modify this task');
+  }
+};
+
+const getAuthorizedTask = async (id, currentUser = null, { lean = false } = {}) => {
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    throw createValidationError('Invalid task ID');
+  }
+  const q = Task.findById(id);
+  const task = lean ? await q.lean() : await q;
+  if (!task) throw createNotFoundError('Task not found');
+  assertTaskAccess(task, currentUser);
+  return task;
+};
 
 export class TaskService {
   // ── 1. DASHBOARD METRICS (11 canonical real metrics) ──
@@ -13,6 +103,8 @@ export class TaskService {
     const userId = currentUser ? new mongoose.Types.ObjectId(currentUser.userId || currentUser._id) : null;
     const now = new Date();
     const baseFilter = { isArchived: { $ne: true } };
+    const visibilityFilter = buildTaskVisibilityFilter(currentUser);
+    const scoped = (extra = {}) => mergeTaskFilters(baseFilter, visibilityFilter, extra);
 
     const [
       totalTasks,
@@ -26,32 +118,55 @@ export class TaskService {
       completed,
       overdue,
       blocked,
+      escalated,
     ] = await Promise.all([
-      Task.countDocuments(baseFilter),
+      Task.countDocuments(scoped()),
       userId
-        ? Task.countDocuments({
-            ...baseFilter,
-            $or: [{ assignedTo: userId }, { 'memberResponsibilities.user': userId }],
-          })
+        ? Task.countDocuments(scoped({
+            $or: [
+              { assignedTo: userId },
+              { 'memberResponsibilities.user': userId },
+              { teamLead: userId },
+              { departmentCoordinator: userId },
+              { collaborators: userId },
+              { 'subtasks.assignedTo': userId },
+            ],
+          }))
         : 0,
       userId
-        ? Task.countDocuments({
-            ...baseFilter,
+        ? Task.countDocuments(scoped({
             $or: [{ createdBy: userId }, { assignedBy: userId }],
-          })
+          }))
         : 0,
-      Task.countDocuments({ ...baseFilter, assignmentType: 'Team' }),
-      Task.countDocuments({ ...baseFilter, assignmentType: 'Department' }),
-      Task.countDocuments({ ...baseFilter, status: { $in: ['To Do', 'Pending'] } }),
-      Task.countDocuments({ ...baseFilter, status: 'In Progress' }),
-      Task.countDocuments({ ...baseFilter, status: 'In Review' }),
-      Task.countDocuments({ ...baseFilter, status: 'Completed' }),
-      Task.countDocuments({
-        ...baseFilter,
+      Task.countDocuments(scoped({
+        $or: [
+          { assignmentType: 'Team' },
+          { teamId: { $ne: null } },
+          { teamName: { $nin: ['', null] } },
+          { teamLead: { $ne: null } },
+          { 'memberResponsibilities.0': { $exists: true } },
+        ],
+      })),
+      Task.countDocuments(scoped({
+        $or: [
+          { assignmentType: 'Department' },
+          { department: { $nin: ['', null] } },
+          { departmentCoordinator: { $ne: null } },
+        ],
+      })),
+      Task.countDocuments(scoped({ status: { $in: ['To Do', 'Pending'] } })),
+      Task.countDocuments(scoped({ status: 'In Progress' })),
+      Task.countDocuments(scoped({ status: 'In Review' })),
+      Task.countDocuments(scoped({ status: 'Completed' })),
+      Task.countDocuments(scoped({
         status: { $nin: ['Completed', 'Cancelled'] },
         dueDate: { $lt: now, $ne: null },
-      }),
-      Task.countDocuments({ ...baseFilter, status: 'Blocked' }),
+      })),
+      Task.countDocuments(scoped({ status: 'Blocked' })),
+      Task.countDocuments(scoped({
+        'escalation.isEscalated': true,
+        status: { $nin: ['Completed', 'Cancelled'] },
+      })),
     ]);
 
     return {
@@ -66,6 +181,7 @@ export class TaskService {
       completed,
       overdue,
       blocked,
+      escalated,
     };
   }
 
@@ -105,13 +221,30 @@ export class TaskService {
     // Quick filters
     if (quickFilter) {
       if (quickFilter === 'myTasks' && userId) {
-        filter.$or = [{ assignedTo: userId }, { 'memberResponsibilities.user': userId }];
+        filter.$or = [
+          { assignedTo: userId },
+          { 'memberResponsibilities.user': userId },
+          { teamLead: userId },
+          { departmentCoordinator: userId },
+          { collaborators: userId },
+          { 'subtasks.assignedTo': userId },
+        ];
       } else if (quickFilter === 'assignedByMe' && userId) {
         filter.$or = [{ createdBy: userId }, { assignedBy: userId }];
       } else if (quickFilter === 'teamTasks') {
-        filter.assignmentType = 'Team';
+        filter.$or = [
+          { assignmentType: 'Team' },
+          { teamId: { $ne: null } },
+          { teamName: { $nin: ['', null] } },
+          { teamLead: { $ne: null } },
+          { 'memberResponsibilities.0': { $exists: true } },
+        ];
       } else if (quickFilter === 'departmentTasks') {
-        filter.assignmentType = 'Department';
+        filter.$or = [
+          { assignmentType: 'Department' },
+          { department: { $nin: ['', null] } },
+          { departmentCoordinator: { $ne: null } },
+        ];
       } else if (quickFilter === 'toDo') {
         filter.status = { $in: ['To Do', 'Pending'] };
       } else if (quickFilter === 'inProgress') {
@@ -131,6 +264,9 @@ export class TaskService {
         filter.dueDate = { $gte: now, $lte: in7Days };
       } else if (quickFilter === 'unassigned') {
         filter.assignedTo = { $size: 0 };
+      } else if (quickFilter === 'escalated') {
+        filter['escalation.isEscalated'] = true;
+        filter.status = { $nin: ['Completed', 'Cancelled'] };
       }
     }
 
@@ -195,6 +331,10 @@ export class TaskService {
       }
     }
 
+    // Enforce non-privileged visibility scope safely without clobbering search/quickFilter $or
+    const visibilityFilter = buildTaskVisibilityFilter(currentUser);
+    const queryFilter = mergeTaskFilters(filter, visibilityFilter);
+
     // Sorting
     let sortObj = { createdAt: -1 };
     if (sortBy === 'dueDate') sortObj = { dueDate: sortOrder === 'desc' ? -1 : 1 };
@@ -209,8 +349,8 @@ export class TaskService {
     const skip = (pageNum - 1) * limitNum;
 
     const [total, tasks] = await Promise.all([
-      Task.countDocuments(filter),
-      Task.find(filter)
+      Task.countDocuments(queryFilter),
+      Task.find(queryFilter)
         .sort(sortObj)
         .skip(skip)
         .limit(limitNum)
@@ -263,6 +403,7 @@ export class TaskService {
     if (!task) {
       throw createNotFoundError('Task not found');
     }
+    assertTaskAccess(task, currentUser);
 
     task.taskId = task.taskId || `TSK-${String(task._id).slice(-6)}`;
     const now = new Date();
@@ -393,8 +534,7 @@ export class TaskService {
 
   // ── 5. UPDATE TASK ──
   static async updateTask(id, data, currentUser) {
-    const task = await Task.findById(id);
-    if (!task) throw createNotFoundError('Task not found');
+    const task = await getAuthorizedTask(id, currentUser);
 
     const currentUserId = currentUser.userId || currentUser._id;
     const currentUserName = `${currentUser.firstName || ''} ${currentUser.lastName || ''}`.trim() || currentUser.name || currentUser.email || 'User';
@@ -472,8 +612,7 @@ export class TaskService {
 
   // ── 6. UPDATE STATUS & WORKFLOW ──
   static async updateStatus(id, data, currentUser) {
-    const task = await Task.findById(id);
-    if (!task) throw createNotFoundError('Task not found');
+    const task = await getAuthorizedTask(id, currentUser);
 
     const { status: targetStatus, blockedReason, notes } = data;
     if (!targetStatus) throw createValidationError('Target status is required');
@@ -535,8 +674,7 @@ export class TaskService {
 
   // ── 7. UPDATE PROGRESS ──
   static async updateProgress(id, progress, currentUser) {
-    const task = await Task.findById(id);
-    if (!task) throw createNotFoundError('Task not found');
+    const task = await getAuthorizedTask(id, currentUser);
 
     const numProgress = Math.min(100, Math.max(0, Number(progress) || 0));
     task.progress = numProgress;
@@ -565,8 +703,7 @@ export class TaskService {
   // ── 8. SUBTASK OPERATIONS ──
   static async addSubtask(taskId, data, currentUser) {
     if (!data.title?.trim()) throw createValidationError('Subtask title is required');
-    const task = await Task.findById(taskId);
-    if (!task) throw createNotFoundError('Task not found');
+    const task = await getAuthorizedTask(taskId, currentUser);
 
     let assignedToName = '';
     if (data.assignedTo && mongoose.Types.ObjectId.isValid(data.assignedTo)) {
@@ -592,8 +729,7 @@ export class TaskService {
   }
 
   static async updateSubtask(taskId, subtaskId, data, currentUser) {
-    const task = await Task.findById(taskId);
-    if (!task) throw createNotFoundError('Task not found');
+    const task = await getAuthorizedTask(taskId, currentUser);
 
     const st = (task.subtasks || []).find((s) => s.subtaskId === subtaskId);
     if (!st) throw createNotFoundError('Subtask not found');
@@ -613,8 +749,7 @@ export class TaskService {
   }
 
   static async deleteSubtask(taskId, subtaskId, currentUser) {
-    const task = await Task.findById(taskId);
-    if (!task) throw createNotFoundError('Task not found');
+    const task = await getAuthorizedTask(taskId, currentUser);
 
     const idx = (task.subtasks || []).findIndex((s) => s.subtaskId === subtaskId);
     if (idx === -1) throw createNotFoundError('Subtask not found');
@@ -628,8 +763,7 @@ export class TaskService {
   // ── 9. CHECKLIST OPERATIONS ──
   static async addChecklistItem(taskId, data, currentUser) {
     if (!data.text?.trim()) throw createValidationError('Checklist item text is required');
-    const task = await Task.findById(taskId);
-    if (!task) throw createNotFoundError('Task not found');
+    const task = await getAuthorizedTask(taskId, currentUser);
 
     task.checklist.push({
       itemId: `CHK-${Date.now()}-${Math.random().toString(36).slice(-4)}`,
@@ -644,8 +778,7 @@ export class TaskService {
   }
 
   static async toggleChecklistItem(taskId, itemId, currentUser) {
-    const task = await Task.findById(taskId);
-    if (!task) throw createNotFoundError('Task not found');
+    const task = await getAuthorizedTask(taskId, currentUser);
 
     const item = (task.checklist || []).find((c) => c.itemId === itemId);
     if (!item) throw createNotFoundError('Checklist item not found');
@@ -659,8 +792,7 @@ export class TaskService {
   }
 
   static async deleteChecklistItem(taskId, itemId, currentUser) {
-    const task = await Task.findById(taskId);
-    if (!task) throw createNotFoundError('Task not found');
+    const task = await getAuthorizedTask(taskId, currentUser);
 
     const idx = (task.checklist || []).findIndex((c) => c.itemId === itemId);
     if (idx === -1) throw createNotFoundError('Checklist item not found');
@@ -673,8 +805,7 @@ export class TaskService {
 
   // ── 10. MEMBER PROGRESS (TEAM & DEPT) ──
   static async updateMemberProgress(taskId, memberUserId, status, progress, currentUser) {
-    const task = await Task.findById(taskId);
-    if (!task) throw createNotFoundError('Task not found');
+    const task = await getAuthorizedTask(taskId, currentUser);
 
     const member = (task.memberResponsibilities || []).find((m) => String(m.user) === String(memberUserId));
     if (!member) throw createNotFoundError('Member responsibility not found for this user');
@@ -703,8 +834,7 @@ export class TaskService {
     const duration = Number(data.durationHours);
     if (!duration || duration <= 0) throw createValidationError('Valid work duration in hours is required');
 
-    const task = await Task.findById(taskId);
-    if (!task) throw createNotFoundError('Task not found');
+    const task = await getAuthorizedTask(taskId, currentUser);
 
     const currentUserId = currentUser.userId || currentUser._id;
     const currentUserName = `${currentUser.firstName || ''} ${currentUser.lastName || ''}`.trim() || currentUser.name || currentUser.email || 'User';
@@ -734,8 +864,7 @@ export class TaskService {
   }
 
   static async deleteTimeLog(taskId, logId, currentUser) {
-    const task = await Task.findById(taskId);
-    if (!task) throw createNotFoundError('Task not found');
+    const task = await getAuthorizedTask(taskId, currentUser);
 
     const idx = (task.timeLogs || []).findIndex((l) => l.logId === logId);
     if (idx === -1) throw createNotFoundError('Time log not found');
@@ -748,8 +877,7 @@ export class TaskService {
 
   // ── 12. REVIEW WORKFLOW ──
   static async submitForReview(taskId, data, currentUser) {
-    const task = await Task.findById(taskId);
-    if (!task) throw createNotFoundError('Task not found');
+    const task = await getAuthorizedTask(taskId, currentUser);
 
     const currentUserId = currentUser.userId || currentUser._id;
     const currentUserName = `${currentUser.firstName || ''} ${currentUser.lastName || ''}`.trim() || currentUser.name || currentUser.email || 'User';
@@ -772,12 +900,11 @@ export class TaskService {
   }
 
   static async reviewTask(taskId, data, currentUser) {
-    const task = await Task.findById(taskId);
-    if (!task) throw createNotFoundError('Task not found');
+    const task = await getAuthorizedTask(taskId, currentUser);
 
     const { decision, notes } = data;
-    if (!['Approved', 'Changes Requested'].includes(decision)) {
-      throw createValidationError('Decision must be "Approved" or "Changes Requested"');
+    if (!['Approved', 'Changes Requested', 'Rejected'].includes(decision)) {
+      throw createValidationError('Decision must be "Approved", "Changes Requested", or "Rejected"');
     }
 
     const currentUserId = currentUser.userId || currentUser._id;
@@ -792,6 +919,9 @@ export class TaskService {
     if (decision === 'Approved') {
       task.status = 'Completed';
       task.progress = 100;
+    } else if (decision === 'Rejected') {
+      task.status = 'Blocked';
+      task.blockedReason = notes || 'Rejected during manager review';
     } else {
       task.status = 'In Progress';
     }
@@ -811,8 +941,7 @@ export class TaskService {
   // ── 13. COMMENTS & ATTACHMENTS ──
   static async addComment(taskId, data, currentUser) {
     if (!data.content?.trim()) throw createValidationError('Comment content is required');
-    const task = await Task.findById(taskId);
-    if (!task) throw createNotFoundError('Task not found');
+    const task = await getAuthorizedTask(taskId, currentUser);
 
     const currentUserId = currentUser.userId || currentUser._id;
     const currentUserName = `${currentUser.firstName || ''} ${currentUser.lastName || ''}`.trim() || currentUser.name || currentUser.email || 'User';
@@ -833,8 +962,7 @@ export class TaskService {
 
   static async addAttachment(taskId, data, currentUser) {
     if (!data.name?.trim()) throw createValidationError('Attachment name is required');
-    const task = await Task.findById(taskId);
-    if (!task) throw createNotFoundError('Task not found');
+    const task = await getAuthorizedTask(taskId, currentUser);
 
     const currentUserId = currentUser.userId || currentUser._id;
     const currentUserName = `${currentUser.firstName || ''} ${currentUser.lastName || ''}`.trim() || currentUser.name || currentUser.email || 'User';
@@ -863,8 +991,7 @@ export class TaskService {
   }
 
   static async deleteAttachment(taskId, attachmentId, currentUser) {
-    const task = await Task.findById(taskId);
-    if (!task) throw createNotFoundError('Task not found');
+    const task = await getAuthorizedTask(taskId, currentUser);
 
     const idx = (task.attachments || []).findIndex((a) => a.attachmentId === attachmentId);
     if (idx === -1) throw createNotFoundError('Attachment not found');
@@ -876,8 +1003,7 @@ export class TaskService {
 
   // ── 14. DUPLICATE, ARCHIVE, RESTORE, DELETE ──
   static async duplicateTask(taskId, currentUser) {
-    const source = await Task.findById(taskId).lean();
-    if (!source) throw createNotFoundError('Source task not found');
+    const source = await getAuthorizedTask(taskId, currentUser, { lean: true });
 
     const currentUserId = currentUser.userId || currentUser._id;
     const currentUserName = `${currentUser.firstName || ''} ${currentUser.lastName || ''}`.trim() || currentUser.name || currentUser.email || 'User';
@@ -915,8 +1041,7 @@ export class TaskService {
   }
 
   static async archiveTask(taskId, currentUser) {
-    const task = await Task.findById(taskId);
-    if (!task) throw createNotFoundError('Task not found');
+    const task = await getAuthorizedTask(taskId, currentUser);
 
     task.isArchived = true;
     const currentUserId = currentUser.userId || currentUser._id;
@@ -935,8 +1060,7 @@ export class TaskService {
   }
 
   static async restoreTask(taskId, currentUser) {
-    const task = await Task.findById(taskId);
-    if (!task) throw createNotFoundError('Task not found');
+    const task = await getAuthorizedTask(taskId, currentUser);
 
     task.isArchived = false;
     const currentUserId = currentUser.userId || currentUser._id;
@@ -955,10 +1079,13 @@ export class TaskService {
   }
 
   static async deleteTask(taskId, isHard = false, currentUser) {
-    const task = await Task.findById(taskId);
-    if (!task) throw createNotFoundError('Task not found');
+    const task = await getAuthorizedTask(taskId, currentUser);
 
     if (isHard === true || isHard === 'true') {
+      const uid = extractId(currentUser?.userId || currentUser?._id);
+      if (!isUserPrivileged(currentUser) && extractId(task.createdBy) !== uid) {
+        throw createForbiddenError('Only the task creator, HR, or Admin can permanently delete a task');
+      }
       await Task.findByIdAndDelete(taskId);
       return { success: true, message: 'Task permanently deleted' };
     }
@@ -971,6 +1098,17 @@ export class TaskService {
     const { action, taskIds, status, priority, assigneeId } = data;
     if (!Array.isArray(taskIds) || taskIds.length === 0) {
       throw createValidationError('No task IDs provided');
+    }
+
+    const validIds = taskIds.filter((tid) => mongoose.Types.ObjectId.isValid(tid));
+    if (validIds.length !== taskIds.length) {
+      throw createValidationError('Invalid task ID in bulk selection');
+    }
+    if (!isUserPrivileged(currentUser)) {
+      const matched = await Task.find({ _id: { $in: validIds } }).lean();
+      if (matched.length !== validIds.length || matched.some((t) => !canAccessTask(t, currentUser))) {
+        throw createForbiddenError('Access denied: You can only bulk-modify tasks you own or are assigned to');
+      }
     }
 
     const currentUserId = currentUser.userId || currentUser._id;
@@ -1061,6 +1199,366 @@ export class TaskService {
     }
 
     throw createValidationError('Invalid bulk action');
+  }
+
+  // ── 16. ESCALATION MANAGEMENT ──
+  static async escalateTask(taskId, data = {}, currentUser) {
+    const task = await getAuthorizedTask(taskId, currentUser);
+
+    const reason = String(data.reason || '').trim();
+    if (!reason) throw createValidationError('Escalation reason is required');
+
+    const level = ['L1', 'L2', 'L3'].includes(data.level) ? data.level : 'L1';
+    const currentUserId = currentUser.userId || currentUser._id;
+    const currentUserName = `${currentUser.firstName || ''} ${currentUser.lastName || ''}`.trim() || currentUser.name || currentUser.email || 'User';
+
+    let escalatedToId = null;
+    let escalatedToName = '';
+    if (data.escalatedTo && mongoose.Types.ObjectId.isValid(data.escalatedTo)) {
+      const targetUser = await User.findById(data.escalatedTo).select('firstName lastName name email').lean();
+      if (targetUser) {
+        escalatedToId = targetUser._id;
+        escalatedToName = `${targetUser.firstName || ''} ${targetUser.lastName || ''}`.trim() || targetUser.name || targetUser.email;
+      }
+    }
+
+    task.escalation = {
+      isEscalated: true,
+      level,
+      reason,
+      escalatedTo: escalatedToId,
+      escalatedToName,
+      escalatedBy: currentUserId,
+      escalatedByName: currentUserName,
+      escalatedAt: new Date(),
+      resolvedAt: null,
+      resolvedBy: null,
+      resolvedByName: '',
+      resolutionNotes: '',
+    };
+
+    if (!['Urgent', 'Critical'].includes(task.priority)) {
+      task.priority = 'Critical';
+    }
+
+    task.history.push({
+      action: `Escalated (${level})`,
+      performedBy: currentUserId,
+      performedByName: currentUserName,
+      note: `Escalated${escalatedToName ? ` to ${escalatedToName}` : ''}: ${reason}`,
+      timestamp: new Date(),
+    });
+
+    await task.save();
+    return this.getTaskById(taskId, currentUser);
+  }
+
+  static async resolveEscalation(taskId, data = {}, currentUser) {
+    const task = await getAuthorizedTask(taskId, currentUser);
+
+    const currentUserId = currentUser.userId || currentUser._id;
+    const currentUserName = `${currentUser.firstName || ''} ${currentUser.lastName || ''}`.trim() || currentUser.name || currentUser.email || 'User';
+    const notes = String(data.resolutionNotes || data.notes || 'Escalation resolved').trim();
+
+    task.escalation = {
+      ...(task.escalation?.toObject ? task.escalation.toObject() : task.escalation || {}),
+      isEscalated: false,
+      resolvedAt: new Date(),
+      resolvedBy: currentUserId,
+      resolvedByName: currentUserName,
+      resolutionNotes: notes,
+    };
+
+    task.history.push({
+      action: 'Escalation Resolved',
+      performedBy: currentUserId,
+      performedByName: currentUserName,
+      note: notes,
+      timestamp: new Date(),
+    });
+
+    await task.save();
+    return this.getTaskById(taskId, currentUser);
+  }
+
+  // ── 17. DEPENDENCY MANAGEMENT ──
+  static async addDependency(taskId, data = {}, currentUser) {
+    const { dependsOnTaskId, dependencyType = 'Blocks' } = data;
+    if (!dependsOnTaskId || !mongoose.Types.ObjectId.isValid(dependsOnTaskId)) {
+      throw createValidationError('Valid dependent task ID is required');
+    }
+    if (String(dependsOnTaskId) === String(taskId)) {
+      throw createValidationError('A task cannot depend on itself');
+    }
+
+    const [task, depTask] = await Promise.all([
+      Task.findById(taskId),
+      Task.findById(dependsOnTaskId).select('taskId title status'),
+    ]);
+    if (!task) throw createNotFoundError('Task not found');
+    assertTaskAccess(task, currentUser);
+    if (!depTask) throw createNotFoundError('Referenced dependency task not found');
+
+    const exists = (task.dependencies || []).some(
+      (d) => String(d.dependsOnTaskId) === String(dependsOnTaskId)
+    );
+    if (exists) {
+      throw createValidationError('This task dependency already exists');
+    }
+
+    const validType = ['Blocks', 'Blocked By', 'Related'].includes(dependencyType) ? dependencyType : 'Blocks';
+    const currentUserId = currentUser.userId || currentUser._id;
+    const currentUserName = `${currentUser.firstName || ''} ${currentUser.lastName || ''}`.trim() || currentUser.name || currentUser.email || 'User';
+
+    task.dependencies.push({
+      dependsOnTaskId: depTask._id,
+      taskTitle: depTask.title,
+      dependencyType: validType,
+      status: depTask.status,
+    });
+
+    task.history.push({
+      action: 'Dependency Added',
+      performedBy: currentUserId,
+      performedByName: currentUserName,
+      note: `${validType}: ${depTask.taskId || ''} ${depTask.title}`,
+      timestamp: new Date(),
+    });
+
+    await task.save();
+    return this.getTaskById(taskId, currentUser);
+  }
+
+  static async removeDependency(taskId, dependsOnTaskId, currentUser) {
+    const task = await getAuthorizedTask(taskId, currentUser);
+
+    const currentUserId = currentUser.userId || currentUser._id;
+    const currentUserName = `${currentUser.firstName || ''} ${currentUser.lastName || ''}`.trim() || currentUser.name || currentUser.email || 'User';
+
+    const beforeCount = (task.dependencies || []).length;
+    task.dependencies = (task.dependencies || []).filter(
+      (d) => String(d.dependsOnTaskId) !== String(dependsOnTaskId)
+    );
+    if (task.dependencies.length !== beforeCount) {
+      task.history.push({
+        action: 'Dependency Removed',
+        performedBy: currentUserId,
+        performedByName: currentUserName,
+        note: `Removed dependency ${dependsOnTaskId}`,
+        timestamp: new Date(),
+      });
+      await task.save();
+    }
+    return this.getTaskById(taskId, currentUser);
+  }
+
+  // ── 18. WORKLOAD & PRODUCTIVITY ANALYTICS (REAL MONGODB AGGREGATION) ──
+  static async getWorkloadAnalytics(query = {}, currentUser = null) {
+    const now = new Date();
+    const baseFilter = { isArchived: { $ne: true } };
+    if (query.department && query.department !== 'All') {
+      baseFilter.department = query.department;
+    }
+    const filter = mergeTaskFilters(baseFilter, buildTaskVisibilityFilter(currentUser));
+    const userFilter = { isActive: { $ne: false } };
+    if (!isUserPrivileged(currentUser)) {
+      const dept = effectiveDepartment(currentUser);
+      if (dept) {
+        userFilter.$or = [
+          { department: { $regex: new RegExp(`^${escapeRegex(dept)}$`, 'i') } },
+          { 'jobDetails.department': { $regex: new RegExp(`^${escapeRegex(dept)}$`, 'i') } },
+        ];
+      } else {
+        userFilter._id = currentUser.userId || currentUser._id;
+      }
+    }
+
+    const [tasks, activeUsers] = await Promise.all([
+      Task.find(filter)
+        .populate('assignedTo', 'firstName lastName email department designation')
+        .populate('projectId', 'name')
+        .lean(),
+      User.find(userFilter)
+        .select('firstName lastName email department designation jobDetails.department jobDetails.designation')
+        .lean(),
+    ]);
+
+    const deptMap = new Map();
+    const empMap = new Map();
+
+    // Seed active employees so unassigned/available capacity is visible
+    for (const u of activeUsers) {
+      const uid = String(u._id);
+      const dept = u.department || u.jobDetails?.department || 'General';
+      if (query.department && query.department !== 'All' && dept !== query.department) continue;
+      empMap.set(uid, {
+        userId: uid,
+        name: `${u.firstName || ''} ${u.lastName || ''}`.trim() || u.email,
+        email: u.email,
+        department: dept,
+        designation: u.designation || u.jobDetails?.designation || 'Employee',
+        total: 0,
+        active: 0,
+        toDo: 0,
+        inProgress: 0,
+        inReview: 0,
+        completed: 0,
+        blocked: 0,
+        overdue: 0,
+        escalated: 0,
+        loggedHours: 0,
+        estimatedHours: 0,
+      });
+    }
+
+    let totalActive = 0;
+    let overdueCount = 0;
+    let blockedCount = 0;
+    let escalatedCount = 0;
+    let totalLoggedHours = 0;
+    let totalEstimatedHours = 0;
+    const escalatedTasks = [];
+
+    for (const t of tasks) {
+      const deptName = t.department || t.assignedTo?.[0]?.department || 'General';
+      const isClosed = ['Completed', 'Cancelled'].includes(t.status);
+      const isOverdue = Boolean(t.dueDate && new Date(t.dueDate) < now && !isClosed);
+      const isEscalated = Boolean(t.escalation?.isEscalated && !isClosed);
+      const logged = Number(t.totalLoggedHours) || 0;
+      const estimated = Number(t.estimatedEffort) || 0;
+
+      if (!isClosed) totalActive++;
+      if (isOverdue) overdueCount++;
+      if (t.status === 'Blocked') blockedCount++;
+      if (isEscalated) {
+        escalatedCount++;
+        escalatedTasks.push({
+          _id: t._id,
+          taskId: t.taskId || `TSK-${String(t._id).slice(-6)}`,
+          title: t.title,
+          department: deptName,
+          assignedToName: t.assignedToName || 'Unassigned',
+          priority: t.priority,
+          status: t.status,
+          dueDate: t.dueDate,
+          isOverdue,
+          escalation: t.escalation,
+        });
+      }
+      totalLoggedHours += logged;
+      totalEstimatedHours += estimated;
+
+      if (!deptMap.has(deptName)) {
+        deptMap.set(deptName, {
+          department: deptName,
+          total: 0,
+          active: 0,
+          toDo: 0,
+          inProgress: 0,
+          inReview: 0,
+          completed: 0,
+          blocked: 0,
+          overdue: 0,
+          escalated: 0,
+          loggedHours: 0,
+          estimatedHours: 0,
+        });
+      }
+      const dRec = deptMap.get(deptName);
+      dRec.total++;
+      if (!isClosed) dRec.active++;
+      if (['To Do', 'Pending'].includes(t.status)) dRec.toDo++;
+      else if (t.status === 'In Progress') dRec.inProgress++;
+      else if (t.status === 'In Review') dRec.inReview++;
+      else if (t.status === 'Completed') dRec.completed++;
+      else if (t.status === 'Blocked') dRec.blocked++;
+      if (isOverdue) dRec.overdue++;
+      if (isEscalated) dRec.escalated++;
+      dRec.loggedHours += logged;
+      dRec.estimatedHours += estimated;
+
+      const assignees = Array.isArray(t.assignedTo) ? t.assignedTo : [];
+      for (const a of assignees) {
+        const uid = String(a?._id || a);
+        if (!uid) continue;
+        if (!empMap.has(uid)) {
+          empMap.set(uid, {
+            userId: uid,
+            name: a?.firstName ? `${a.firstName} ${a.lastName || ''}`.trim() : (t.assignedToName || 'Employee'),
+            email: a?.email || '',
+            department: a?.department || deptName,
+            designation: a?.designation || 'Employee',
+            total: 0,
+            active: 0,
+            toDo: 0,
+            inProgress: 0,
+            inReview: 0,
+            completed: 0,
+            blocked: 0,
+            overdue: 0,
+            escalated: 0,
+            loggedHours: 0,
+            estimatedHours: 0,
+          });
+        }
+        const eRec = empMap.get(uid);
+        eRec.total++;
+        if (!isClosed) eRec.active++;
+        if (['To Do', 'Pending'].includes(t.status)) eRec.toDo++;
+        else if (t.status === 'In Progress') eRec.inProgress++;
+        else if (t.status === 'In Review') eRec.inReview++;
+        else if (t.status === 'Completed') eRec.completed++;
+        else if (t.status === 'Blocked') eRec.blocked++;
+        if (isOverdue) eRec.overdue++;
+        if (isEscalated) eRec.escalated++;
+        eRec.loggedHours += Math.round((logged / Math.max(1, assignees.length)) * 10) / 10;
+        eRec.estimatedHours += Math.round((estimated / Math.max(1, assignees.length)) * 10) / 10;
+      }
+    }
+
+    const departmentSummary = [...deptMap.values()]
+      .map((d) => ({
+        ...d,
+        loggedHours: Math.round(d.loggedHours * 10) / 10,
+        estimatedHours: Math.round(d.estimatedHours * 10) / 10,
+        completionRate: d.total > 0 ? Math.round((d.completed / d.total) * 100) : 0,
+      }))
+      .sort((a, b) => b.active - a.active || b.total - a.total);
+
+    const employeeWorkload = [...empMap.values()]
+      .map((e) => {
+        const completionRate = e.total > 0 ? Math.round((e.completed / e.total) * 100) : 0;
+        const utilizationStatus =
+          e.active >= 6 || e.overdue >= 2 ? 'Overloaded' : e.active >= 2 ? 'Balanced' : 'Available';
+        return {
+          ...e,
+          loggedHours: Math.round(e.loggedHours * 10) / 10,
+          estimatedHours: Math.round(e.estimatedHours * 10) / 10,
+          completionRate,
+          utilizationStatus,
+        };
+      })
+      .sort((a, b) => b.active - a.active || b.total - a.total);
+
+    const totalTasks = tasks.length;
+    const totalCompleted = tasks.filter((t) => t.status === 'Completed').length;
+
+    return {
+      summary: {
+        totalTasks,
+        totalActive,
+        totalCompleted,
+        overdueCount,
+        blockedCount,
+        escalatedCount,
+        totalLoggedHours: Math.round(totalLoggedHours * 10) / 10,
+        totalEstimatedHours: Math.round(totalEstimatedHours * 10) / 10,
+        avgCompletionRate: totalTasks > 0 ? Math.round((totalCompleted / totalTasks) * 100) : 0,
+      },
+      departmentSummary,
+      employeeWorkload,
+      escalatedTasks,
+    };
   }
 }
 

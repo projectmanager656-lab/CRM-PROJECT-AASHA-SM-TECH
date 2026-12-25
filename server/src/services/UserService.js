@@ -1,11 +1,17 @@
 import User from '../models/User.js';
 import Department from '../models/Department.js';
 import EmployeeHistory from '../models/EmployeeHistory.js';
+import InternalTransfer from '../models/InternalTransfer.js';
 import {
   createForbiddenError,
   createNotFoundError,
   createValidationError,
 } from '../utils/apiError.js';
+import {
+  effectiveDepartment,
+  isFinanceDepartment,
+  isHrDepartment,
+} from '../middleware/auth.middleware.js';
 
 const allowedRoles = ['employee'];
 const OFFICIAL_DEPARTMENTS = [
@@ -56,9 +62,58 @@ const getPerformerName = async (userId) => {
 };
 
 export class UserService {
-  static async getAllUsers(filters = {}) {
+  static async getAllUsers(filters = {}, currentUser = null) {
     const query = {};
     if (filters.department) query.department = String(filters.department).trim();
+
+    const role = String(currentUser?.role || '').trim().toLowerCase();
+    const rbacKey = String(currentUser?.rbacRoleKey || '').trim().toLowerCase();
+    const dept = effectiveDepartment(currentUser || {});
+    const isPrivileged =
+      !currentUser ||
+      ['admin', 'super_admin'].includes(role) ||
+      isHrDepartment(dept) ||
+      isFinanceDepartment(dept) ||
+      rbacKey.includes('hr') ||
+      rbacKey.includes('finance');
+
+    if (!isPrivileged) {
+      const safeUsers = await User.find(query)
+        .select('firstName lastName email department designation role isActive employmentStatus personalInfo.fullName personalInfo.profilePhoto jobDetails.department jobDetails.designation')
+        .sort({ createdAt: -1 })
+        .lean();
+
+      return safeUsers.map((u) => {
+        const resolvedDept = u.jobDetails?.department || u.department || '';
+        const resolvedDesig = u.jobDetails?.designation || u.designation || '';
+        const fullName =
+          u.personalInfo?.fullName ||
+          [u.firstName, u.lastName].filter(Boolean).join(' ').trim() ||
+          u.email;
+        return {
+          _id: u._id,
+          id: u._id,
+          firstName: u.firstName || '',
+          lastName: u.lastName || '',
+          name: fullName,
+          email: u.email || '',
+          department: resolvedDept,
+          designation: resolvedDesig,
+          role: u.role || 'employee',
+          isActive: u.isActive !== false,
+          employmentStatus: u.employmentStatus || 'Active',
+          personalInfo: {
+            fullName,
+            profilePhoto: u.personalInfo?.profilePhoto || '',
+          },
+          jobDetails: {
+            department: resolvedDept,
+            designation: resolvedDesig,
+          },
+        };
+      });
+    }
+
     const users = await User.find(query).sort({ createdAt: -1 });
     return users.map((user) => user.toJSON());
   }
@@ -317,7 +372,14 @@ export class UserService {
         throw createForbiddenError('You cannot deactivate your own account');
       }
       user.isActive = isActive;
+      user.accessStatus = isActive ? 'Active' : 'Revoked';
+      user.sessionRevokedAt = isActive ? null : new Date();
     }
+
+    if (!user.personalInfo) user.personalInfo = {};
+    user.personalInfo.fullName = [user.firstName, user.lastName].filter(Boolean).join(' ').trim() || user.personalInfo.fullName || '';
+    if (user.email) user.personalInfo.email = user.email;
+    if (user.phone !== undefined) user.personalInfo.phoneNumber = user.phone;
 
     if (password) {
       if (password.length < 6) {
@@ -413,19 +475,45 @@ export class UserService {
 
     await user.save();
 
-    // Also record in EmployeeHistory collection
+    // Also record in EmployeeHistory & InternalTransfer collections
     try {
-      await EmployeeHistory.create({
-        employee: user._id,
-        employeeName:
-          user.personalInfo?.fullName ||
-          [user.firstName, user.lastName].filter(Boolean).join(' ').trim() ||
-          user.email,
-        employeeId: user.jobDetails?.employeeId || '',
-        ...historyEvent,
-      });
+      const empFullName = user.personalInfo?.fullName
+        || [user.firstName, user.lastName].filter(Boolean).join(' ').trim()
+        || user.email;
+      await Promise.all([
+        EmployeeHistory.create({
+          employee: user._id,
+          employeeName: empFullName,
+          employeeId: user.jobDetails?.employeeId || '',
+          ...historyEvent,
+        }),
+        InternalTransfer.create({
+          employee: user._id,
+          employeeName: empFullName,
+          employeeCode: user.jobDetails?.employeeId || '',
+          changeType: changeType || 'Department Transfer',
+          previousDepartment,
+          newDepartment: newDept,
+          previousDesignation,
+          newDesignation: newDesig,
+          previousReportingManager: previousManager,
+          newReportingManager: newMgr,
+          previousWorkLocation: previousLocation,
+          newWorkLocation: newLoc,
+          effectiveDate: effDate,
+          reason: String(reason || 'HR Transfer').trim() || 'HR Transfer',
+          remarks: String(remarks || '').trim(),
+          status: 'Applied',
+          requestedBy: currentUserId || null,
+          requestedByName: performerName,
+          reviewedBy: currentUserId || null,
+          reviewedByName: performerName,
+          reviewedAt: new Date(),
+          appliedAt: new Date(),
+        }),
+      ]);
     } catch (err) {
-      console.error('Failed to log EmployeeHistory collection entry on transfer:', err);
+      console.error('Failed to log EmployeeHistory/InternalTransfer entry on transfer:', err);
     }
 
     return user.toJSON();
@@ -537,6 +625,166 @@ export class UserService {
     await user.save();
 
     return user.toJSON();
+  }
+
+  static async listTransfers(employeeId = null) {
+    const filter = employeeId ? { employee: employeeId } : {};
+    const dueTransfers = await InternalTransfer.find({
+      ...filter,
+      status: 'Approved',
+      effectiveDate: { $lte: new Date() },
+    });
+    for (const tr of dueTransfers) {
+      await this.applyTransferToUser(tr);
+    }
+    return InternalTransfer.find(filter).sort({ createdAt: -1 }).lean();
+  }
+
+  static async applyTransferToUser(transferDoc) {
+    const user = await User.findById(transferDoc.employee);
+    if (!user) return transferDoc;
+
+    if (transferDoc.newDepartment) {
+      user.department = transferDoc.newDepartment;
+      if (!user.jobDetails) user.jobDetails = {};
+      user.jobDetails.department = transferDoc.newDepartment;
+    }
+    if (transferDoc.newDesignation) {
+      user.designation = transferDoc.newDesignation;
+      if (!user.jobDetails) user.jobDetails = {};
+      user.jobDetails.designation = transferDoc.newDesignation;
+    }
+    if (transferDoc.newReportingManager) {
+      if (!user.jobDetails) user.jobDetails = {};
+      user.jobDetails.reportingManager = transferDoc.newReportingManager;
+    }
+    if (transferDoc.newWorkLocation) {
+      user.location = transferDoc.newWorkLocation;
+      if (!user.jobDetails) user.jobDetails = {};
+      user.jobDetails.workLocation = transferDoc.newWorkLocation;
+    }
+
+    const historyEvent = {
+      changeType: transferDoc.changeType || 'Department Transfer',
+      action: `${transferDoc.changeType}: ${transferDoc.newDepartment || user.department} - ${transferDoc.newDesignation || user.designation}`,
+      previousDepartment: transferDoc.previousDepartment,
+      newDepartment: transferDoc.newDepartment,
+      previousDesignation: transferDoc.previousDesignation,
+      newDesignation: transferDoc.newDesignation,
+      previousManager: transferDoc.previousReportingManager,
+      newManager: transferDoc.newReportingManager,
+      previousLocation: transferDoc.previousWorkLocation,
+      newLocation: transferDoc.newWorkLocation,
+      effectiveDate: transferDoc.effectiveDate,
+      reason: transferDoc.reason,
+      remarks: transferDoc.remarks,
+      performedBy: transferDoc.reviewedBy || transferDoc.requestedBy,
+      performedByName: transferDoc.reviewedByName || transferDoc.requestedByName || 'HR',
+      createdAt: new Date(),
+    };
+
+    if (!Array.isArray(user.lifecycleHistory)) user.lifecycleHistory = [];
+    user.lifecycleHistory.unshift(historyEvent);
+    await user.save();
+
+    await EmployeeHistory.create({
+      employee: user._id,
+      employeeName: transferDoc.employeeName || user.email,
+      employeeId: transferDoc.employeeCode || user.jobDetails?.employeeId || '',
+      ...historyEvent,
+    }).catch(() => {});
+
+    transferDoc.status = 'Applied';
+    transferDoc.appliedAt = new Date();
+    await transferDoc.save();
+    return transferDoc;
+  }
+
+  static async createTransferRequest(id, transferData, currentUserId = null) {
+    const user = await User.findById(id);
+    if (!user) throw createNotFoundError('Employee not found');
+
+    const pending = await InternalTransfer.findOne({ employee: user._id, status: 'Pending' });
+    if (pending) {
+      throw createValidationError('A pending internal transfer request already exists for this employee');
+    }
+
+    const newDept = (transferData.newDepartment ?? transferData.department ?? user.department ?? '').trim();
+    const newDesig = (transferData.newDesignation ?? transferData.designation ?? user.designation ?? '').trim();
+    const newMgr = (transferData.newReportingManager ?? transferData.reportingManager ?? user.jobDetails?.reportingManager ?? '').trim();
+    const newLoc = (transferData.newWorkLocation ?? transferData.workLocation ?? user.jobDetails?.workLocation ?? user.location ?? '').trim();
+
+    if (newDept) {
+      const valid = await isValidDepartment(newDept);
+      if (!valid) throw createValidationError('Please select a valid active department');
+    }
+
+    const previousDepartment = user.jobDetails?.department || user.department || '';
+    const previousDesignation = user.jobDetails?.designation || user.designation || '';
+    const previousReportingManager = user.jobDetails?.reportingManager || '';
+    const previousWorkLocation = user.jobDetails?.workLocation || user.location || '';
+
+    if (
+      newDept === previousDepartment &&
+      newDesig === previousDesignation &&
+      newMgr === previousReportingManager &&
+      newLoc === previousWorkLocation
+    ) {
+      throw createValidationError('At least one employment field must change for an internal transfer');
+    }
+
+    const performerName = await getPerformerName(currentUserId);
+    const empName = user.personalInfo?.fullName || [user.firstName, user.lastName].filter(Boolean).join(' ').trim() || user.email;
+
+    const doc = await InternalTransfer.create({
+      employee: user._id,
+      employeeName: empName,
+      employeeCode: user.jobDetails?.employeeId || '',
+      changeType: transferData.changeType || 'Department Transfer',
+      previousDepartment,
+      newDepartment: newDept,
+      previousDesignation,
+      newDesignation: newDesig,
+      previousReportingManager,
+      newReportingManager: newMgr,
+      newReportingManagerId: transferData.newReportingManagerId || null,
+      previousWorkLocation,
+      newWorkLocation: newLoc,
+      effectiveDate: transferData.effectiveDate ? new Date(transferData.effectiveDate) : new Date(),
+      reason: String(transferData.reason || 'Internal Transfer').trim(),
+      remarks: String(transferData.remarks || '').trim(),
+      status: 'Pending',
+      requestedBy: currentUserId || null,
+      requestedByName: performerName,
+    });
+
+    if (transferData.autoApprove) {
+      return this.decideTransferRequest(doc._id, { decision: 'Approved', decisionNotes: 'Auto-approved by HR' }, currentUserId);
+    }
+    return doc;
+  }
+
+  static async decideTransferRequest(transferId, { decision, decisionNotes = '' }, currentUserId = null) {
+    const tr = await InternalTransfer.findById(transferId);
+    if (!tr) throw createNotFoundError('Transfer request not found');
+    if (tr.status !== 'Pending') throw createValidationError(`Transfer request is already ${tr.status}`);
+    if (!['Approved', 'Rejected'].includes(decision)) {
+      throw createValidationError('Decision must be Approved or Rejected');
+    }
+
+    const performerName = await getPerformerName(currentUserId);
+    tr.status = decision;
+    tr.decisionNotes = decisionNotes;
+    tr.reviewedBy = currentUserId || null;
+    tr.reviewedByName = performerName;
+    tr.reviewedAt = new Date();
+    await tr.save();
+
+    if (decision === 'Approved' && new Date(tr.effectiveDate) <= new Date()) {
+      await this.applyTransferToUser(tr);
+    }
+
+    return tr;
   }
 }
 

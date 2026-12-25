@@ -301,6 +301,39 @@ const projectSchema = new mongoose.Schema(
     documents: [documentSchema],
     comments: [commentSchema],
     history: [historySchema],
+    changeRequests: [
+      new mongoose.Schema(
+        {
+          requestId: {
+            type: String,
+            default: () => `CR-${Date.now()}-${Math.random().toString(36).slice(-4)}`,
+          },
+          title: { type: String, required: true, trim: true },
+          type: { type: String, default: 'Scope' },
+          description: { type: String, default: '' },
+          impact: { type: String, default: 'Medium' },
+          proposedBudget: { type: Number, default: 0 },
+          proposedDeadline: { type: Date, default: null },
+          status: { type: String, enum: ['Pending', 'Approved', 'Rejected'], default: 'Pending' },
+          decisionNotes: { type: String, default: '' },
+          requestedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+          requestedByName: { type: String, default: '' },
+          reviewedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+          reviewedByName: { type: String, default: '' },
+          reviewedAt: { type: Date, default: null },
+          createdAt: { type: Date, default: Date.now },
+        },
+        { _id: false }
+      ),
+    ],
+    approvalStatus: {
+      type: String,
+      enum: ['Pending', 'In Review', 'Approved', 'Rejected'],
+      default: 'Pending',
+    },
+    approvedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    approvedByName: { type: String, default: '' },
+    approvedAt: { type: Date, default: null },
     isArchived: {
       type: Boolean,
       default: false,

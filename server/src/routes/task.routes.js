@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import TaskController from '../controllers/TaskController.js';
-import { authenticateToken } from '../middleware/auth.middleware.js';
+import { authenticateToken, requirePermission } from '../middleware/auth.middleware.js';
 
 const router = Router();
 
@@ -8,46 +8,55 @@ const router = Router();
 router.use(authenticateToken);
 
 // ── Metrics & Root Collections ──
-router.get('/metrics', TaskController.getMetrics);
-router.get('/', TaskController.getTasks);
-router.post('/', TaskController.createTask);
-router.post('/bulk', TaskController.bulkOperations);
+router.get('/metrics', requirePermission('projects', 'tasks', 'view'), TaskController.getMetrics);
+router.get('/analytics/workload', requirePermission('projects', 'tasks', 'view'), TaskController.getWorkloadAnalytics);
+router.get('/', requirePermission('projects', 'tasks', 'view'), TaskController.getTasks);
+router.post('/', requirePermission('projects', 'tasks', 'create'), TaskController.createTask);
+router.post('/bulk', requirePermission('projects', 'tasks', 'edit'), TaskController.bulkOperations);
 
 // ── Single Task Core & Status ──
-router.get('/:id', TaskController.getTaskById);
-router.put('/:id', TaskController.updateTask);
-router.patch('/:id', TaskController.updateTask);
-router.patch('/:id/status', TaskController.updateStatus);
-router.patch('/:id/progress', TaskController.updateProgress);
-router.post('/:id/duplicate', TaskController.duplicateTask);
-router.patch('/:id/archive', TaskController.archiveTask);
-router.patch('/:id/restore', TaskController.restoreTask);
-router.delete('/:id', TaskController.deleteTask);
+router.get('/:id', requirePermission('projects', 'tasks', 'view'), TaskController.getTaskById);
+router.put('/:id', requirePermission('projects', 'tasks', 'edit'), TaskController.updateTask);
+router.patch('/:id', requirePermission('projects', 'tasks', 'edit'), TaskController.updateTask);
+router.patch('/:id/status', requirePermission('projects', 'tasks', 'edit'), TaskController.updateStatus);
+router.patch('/:id/progress', requirePermission('projects', 'tasks', 'edit'), TaskController.updateProgress);
+router.post('/:id/duplicate', requirePermission('projects', 'tasks', 'create'), TaskController.duplicateTask);
+router.patch('/:id/archive', requirePermission('projects', 'tasks', 'edit'), TaskController.archiveTask);
+router.patch('/:id/restore', requirePermission('projects', 'tasks', 'edit'), TaskController.restoreTask);
+router.delete('/:id', requirePermission('projects', 'tasks', 'delete'), TaskController.deleteTask);
 
 // ── Subtasks ──
-router.post('/:id/subtasks', TaskController.addSubtask);
-router.put('/:id/subtasks/:subtaskId', TaskController.updateSubtask);
-router.delete('/:id/subtasks/:subtaskId', TaskController.deleteSubtask);
+router.post('/:id/subtasks', requirePermission('projects', 'tasks', 'edit'), TaskController.addSubtask);
+router.put('/:id/subtasks/:subtaskId', requirePermission('projects', 'tasks', 'edit'), TaskController.updateSubtask);
+router.delete('/:id/subtasks/:subtaskId', requirePermission('projects', 'tasks', 'delete'), TaskController.deleteSubtask);
 
 // ── Checklist ──
-router.post('/:id/checklist', TaskController.addChecklistItem);
-router.patch('/:id/checklist/:itemId/toggle', TaskController.toggleChecklistItem);
-router.delete('/:id/checklist/:itemId', TaskController.deleteChecklistItem);
+router.post('/:id/checklist', requirePermission('projects', 'tasks', 'edit'), TaskController.addChecklistItem);
+router.patch('/:id/checklist/:itemId/toggle', requirePermission('projects', 'tasks', 'edit'), TaskController.toggleChecklistItem);
+router.delete('/:id/checklist/:itemId', requirePermission('projects', 'tasks', 'delete'), TaskController.deleteChecklistItem);
 
 // ── Member Responsibilities & Progress (Team & Dept) ──
-router.patch('/:id/member-progress', TaskController.updateMemberProgress);
+router.patch('/:id/member-progress', requirePermission('projects', 'tasks', 'edit'), TaskController.updateMemberProgress);
 
 // ── Time Logs ──
-router.post('/:id/time-logs', TaskController.addTimeLog);
-router.delete('/:id/time-logs/:logId', TaskController.deleteTimeLog);
+router.post('/:id/time-logs', requirePermission('projects', 'tasks', 'edit'), TaskController.addTimeLog);
+router.delete('/:id/time-logs/:logId', requirePermission('projects', 'tasks', 'edit'), TaskController.deleteTimeLog);
 
 // ── Review Workflow ──
-router.post('/:id/review/submit', TaskController.submitForReview);
-router.post('/:id/review/decision', TaskController.reviewTask);
+router.post('/:id/review/submit', requirePermission('projects', 'tasks', 'edit'), TaskController.submitForReview);
+router.post('/:id/review/decision', requirePermission('projects', 'tasks', 'edit'), TaskController.reviewTask);
 
 // ── Comments & Attachments ──
-router.post('/:id/comments', TaskController.addComment);
-router.post('/:id/attachments', TaskController.addAttachment);
-router.delete('/:id/attachments/:attachmentId', TaskController.deleteAttachment);
+router.post('/:id/comments', requirePermission('projects', 'tasks', 'edit'), TaskController.addComment);
+router.post('/:id/attachments', requirePermission('projects', 'tasks', 'edit'), TaskController.addAttachment);
+router.delete('/:id/attachments/:attachmentId', requirePermission('projects', 'tasks', 'edit'), TaskController.deleteAttachment);
+
+// ── Escalation Management ──
+router.post('/:id/escalate', requirePermission('projects', 'tasks', 'edit'), TaskController.escalateTask);
+router.patch('/:id/escalation/resolve', requirePermission('projects', 'tasks', 'edit'), TaskController.resolveEscalation);
+
+// ── Task Dependencies ──
+router.post('/:id/dependencies', requirePermission('projects', 'tasks', 'edit'), TaskController.addDependency);
+router.delete('/:id/dependencies/:depTaskId', requirePermission('projects', 'tasks', 'edit'), TaskController.removeDependency);
 
 export default router;

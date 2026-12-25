@@ -1,0 +1,775 @@
+/* ==========================================================================
+   PRICING MATRIX & PRICING MANAGEMENT SYSTEM - ASHA SM TECHNOLOGIES CRM
+   Compact, Enterprise B2B SaaS Design System
+   ========================================================================== */
+
+:root {
+  --prc-primary: #2563eb;
+  --prc-primary-hover: #1d4ed8;
+  --prc-primary-light: #eff6ff;
+  --prc-success: #10b981;
+  --prc-success-light: #ecfdf5;
+  --prc-warning: #f59e0b;
+  --prc-warning-light: #fffbeb;
+  --prc-danger: #ef4444;
+  --prc-danger-light: #fef2f2;
+  --prc-purple: #8b5cf6;
+  --prc-purple-light: #f5f3ff;
+  --prc-indigo: #6366f1;
+  --prc-indigo-light: #eef2ff;
+  --prc-cyan: #06b6d4;
+  --prc-cyan-light: #ecfeff;
+  --prc-slate-50: #f8fafc;
+  --prc-slate-100: #f1f5f9;
+  --prc-slate-200: #e2e8f0;
+  --prc-slate-300: #cbd5e1;
+  --prc-slate-400: #94a3b8;
+  --prc-slate-500: #64748b;
+  --prc-slate-600: #475569;
+  --prc-slate-700: #334155;
+  --prc-slate-800: #1e293b;
+  --prc-slate-900: #0f172a;
+  --prc-radius: 8px;
+  --prc-radius-sm: 5px;
+  --prc-shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
+  --prc-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.08), 0 2px 4px -2px rgba(0, 0, 0, 0.04);
+  --prc-shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -4px rgba(0, 0, 0, 0.05);
+}
+
+.prc-container {
+  display: flex;
+  flex-direction: column;
+  gap: 1.15rem;
+  width: 100%;
+  max-width: 100%;
+  margin: 0 auto;
+  box-sizing: border-box;
+  color: var(--prc-slate-800);
+  font-family: inherit;
+}
+
+/* ── HEADER ───────────────────────────────────────────────────────────── */
+.prc-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 1rem;
+  background: #ffffff;
+  padding: 1rem 1.35rem;
+  border-radius: var(--prc-radius);
+  border: 1px solid var(--prc-slate-200);
+  box-shadow: var(--prc-shadow-sm);
+}
+
+.prc-header-info h1 {
+  margin: 0;
+  font-size: 1.3rem;
+  font-weight: 700;
+  color: var(--prc-slate-900);
+  letter-spacing: -0.02em;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.prc-header-info p {
+  margin: 0.2rem 0 0;
+  font-size: 0.8rem;
+  color: var(--prc-slate-500);
+}
+
+.prc-header-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+/* ── BUTTONS ──────────────────────────────────────────────────────────── */
+.prc-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  padding: 0.45rem 0.85rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  border-radius: var(--prc-radius-sm);
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: all 0.15s ease-in-out;
+  white-space: nowrap;
+}
+
+.prc-btn-primary {
+  background: var(--prc-primary);
+  color: #ffffff;
+}
+.prc-btn-primary:hover {
+  background: var(--prc-primary-hover);
+}
+
+.prc-btn-secondary {
+  background: #ffffff;
+  color: var(--prc-slate-700);
+  border-color: var(--prc-slate-300);
+}
+.prc-btn-secondary:hover {
+  background: var(--prc-slate-100);
+  border-color: var(--prc-slate-400);
+}
+
+.prc-btn-success {
+  background: var(--prc-success);
+  color: #ffffff;
+}
+.prc-btn-success:hover {
+  background: #059669;
+}
+
+.prc-btn-danger {
+  background: var(--prc-danger);
+  color: #ffffff;
+}
+.prc-btn-danger:hover {
+  background: #dc2626;
+}
+
+/* Horizontal Action Buttons inside Table Cell */
+.prc-actions-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 0.35rem;
+}
+
+.prc-action-btn {
+  padding: 0.25rem 0.55rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+  border-radius: 4px;
+  border: 1px solid var(--prc-slate-300);
+  background: #ffffff;
+  color: var(--prc-slate-700);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+
+.prc-action-btn:hover {
+  background: var(--prc-slate-100);
+  border-color: var(--prc-slate-400);
+}
+
+.prc-action-btn-primary {
+  background: var(--prc-primary-light);
+  border-color: #bfdbfe;
+  color: var(--prc-primary);
+}
+.prc-action-btn-primary:hover {
+  background: var(--prc-primary);
+  color: #ffffff;
+}
+
+.prc-action-btn-success {
+  background: var(--prc-success-light);
+  border-color: #a7f3d0;
+  color: #065f46;
+}
+.prc-action-btn-success:hover {
+  background: var(--prc-success);
+  color: #ffffff;
+}
+
+.prc-action-btn-warning {
+  background: var(--prc-warning-light);
+  border-color: #fde68a;
+  color: #92400e;
+}
+.prc-action-btn-warning:hover {
+  background: var(--prc-warning);
+  color: #ffffff;
+}
+
+.prc-action-btn-danger {
+  background: var(--prc-danger-light);
+  border-color: #fecaca;
+  color: #991b1b;
+}
+.prc-action-btn-danger:hover {
+  background: var(--prc-danger);
+  color: #ffffff;
+}
+
+/* ── KPI METRICS CARDS (11 Dashboard Metrics) ──────────────────────────── */
+.prc-kpis-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 0.65rem;
+}
+
+.prc-kpi-card {
+  background: #ffffff;
+  padding: 0.75rem 0.9rem;
+  border-radius: var(--prc-radius);
+  border: 1px solid var(--prc-slate-200);
+  box-shadow: var(--prc-shadow-sm);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  cursor: pointer;
+  transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+}
+
+.prc-kpi-card:hover,
+.prc-kpi-card.active {
+  transform: translateY(-2px);
+  box-shadow: var(--prc-shadow);
+  border-color: var(--prc-primary);
+}
+
+.prc-kpi-title {
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--prc-slate-500);
+}
+
+.prc-kpi-value {
+  font-size: 1.35rem;
+  font-weight: 700;
+  color: var(--prc-slate-900);
+  margin-top: 0.25rem;
+}
+
+.prc-kpi-sub {
+  font-size: 0.68rem;
+  color: var(--prc-slate-400);
+  margin-top: 0.15rem;
+}
+
+/* ── TABS NAVIGATION ─────────────────────────────────────────────────── */
+.prc-tabs {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  background: #ffffff;
+  padding: 0.4rem;
+  border-radius: var(--prc-radius);
+  border: 1px solid var(--prc-slate-200);
+  overflow-x: auto;
+  white-space: nowrap;
+}
+
+.prc-tab-btn {
+  padding: 0.45rem 0.85rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  border-radius: var(--prc-radius-sm);
+  border: none;
+  background: transparent;
+  color: var(--prc-slate-600);
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.prc-tab-btn:hover {
+  background: var(--prc-slate-100);
+  color: var(--prc-slate-900);
+}
+
+.prc-tab-btn.active {
+  background: var(--prc-primary);
+  color: #ffffff;
+}
+
+/* ── FILTER TOOLBAR ───────────────────────────────────────────────────── */
+.prc-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  background: #ffffff;
+  padding: 0.65rem 0.9rem;
+  border-radius: var(--prc-radius);
+  border: 1px solid var(--prc-slate-200);
+}
+
+.prc-filters-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  flex: 1;
+}
+
+.prc-input,
+.prc-select {
+  padding: 0.4rem 0.65rem;
+  font-size: 0.78rem;
+  border-radius: var(--prc-radius-sm);
+  border: 1px solid var(--prc-slate-300);
+  background: #ffffff;
+  color: var(--prc-slate-800);
+  outline: none;
+  transition: border-color 0.15s ease;
+}
+
+.prc-input:focus,
+.prc-select:focus {
+  border-color: var(--prc-primary);
+}
+
+/* ── TABLE ───────────────────────────────────────────────────────────── */
+.prc-table-container {
+  background: #ffffff;
+  border-radius: var(--prc-radius);
+  border: 1px solid var(--prc-slate-200);
+  box-shadow: var(--prc-shadow-sm);
+  overflow-x: auto;
+}
+
+.prc-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 0.78rem;
+}
+
+.prc-table th {
+  background: var(--prc-slate-50);
+  padding: 0.65rem 0.85rem;
+  font-weight: 600;
+  color: var(--prc-slate-600);
+  border-bottom: 1px solid var(--prc-slate-200);
+  white-space: nowrap;
+}
+
+.prc-table td {
+  padding: 0.65rem 0.85rem;
+  border-bottom: 1px solid var(--prc-slate-100);
+  color: var(--prc-slate-700);
+  vertical-align: middle;
+}
+
+.prc-table tr:hover td {
+  background: #fbfcfe;
+}
+
+.prc-badge {
+  display: inline-block;
+  padding: 0.2rem 0.5rem;
+  font-size: 0.7rem;
+  font-weight: 600;
+  border-radius: 9999px;
+  white-space: nowrap;
+}
+
+.prc-badge-active,
+.prc-badge-approved {
+  background: var(--prc-success-light);
+  color: #065f46;
+}
+
+.prc-badge-draft {
+  background: var(--prc-slate-100);
+  color: var(--prc-slate-700);
+}
+
+.prc-badge-pending {
+  background: var(--prc-warning-light);
+  color: #92400e;
+}
+
+.prc-badge-rejected {
+  background: var(--prc-danger-light);
+  color: #991b1b;
+}
+
+.prc-badge-scheduled {
+  background: var(--prc-purple-light);
+  color: #5b21b6;
+}
+
+/* ── CALCULATOR PANEL ─────────────────────────────────────────────────── */
+.prc-calc-wrapper {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1.25rem;
+}
+
+@media (max-width: 900px) {
+  .prc-calc-wrapper {
+    grid-template-columns: 1fr;
+  }
+}
+
+.prc-card {
+  background: #ffffff;
+  padding: 1.15rem;
+  border-radius: var(--prc-radius);
+  border: 1px solid var(--prc-slate-200);
+  box-shadow: var(--prc-shadow-sm);
+}
+
+.prc-card-title {
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--prc-slate-900);
+  margin: 0 0 0.85rem 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.prc-calc-summary-row {
+  display: flex;
+  justify-content: space-between;
+  padding: 0.45rem 0;
+  font-size: 0.82rem;
+  border-bottom: 1px dashed var(--prc-slate-200);
+}
+
+.prc-calc-summary-row.total {
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--prc-primary);
+  border-bottom: none;
+  border-top: 2px solid var(--prc-slate-300);
+  padding-top: 0.75rem;
+  margin-top: 0.5rem;
+}
+
+/* ── MODAL WORKSPACE ─────────────────────────────────────────────────── */
+.prc-modal-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(15, 23, 42, 0.5);
+  backdrop-filter: blur(2px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 9999;
+  padding: 1rem;
+}
+
+.prc-modal-container {
+  background: #ffffff;
+  width: 100%;
+  max-width: 900px;
+  max-height: 90vh;
+  border-radius: var(--prc-radius);
+  box-shadow: var(--prc-shadow-lg);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.prc-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 1rem 1.35rem;
+  border-bottom: 1px solid var(--prc-slate-200);
+  background: var(--prc-slate-50);
+}
+
+.prc-modal-header h2 {
+  margin: 0;
+  font-size: 1.1rem;
+  font-weight: 700;
+  color: var(--prc-slate-900);
+}
+
+.prc-modal-body {
+  padding: 1.25rem 1.35rem;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.prc-modal-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.65rem;
+  padding: 0.85rem 1.35rem;
+  border-top: 1px solid var(--prc-slate-200);
+  background: var(--prc-slate-50);
+}
+
+/* ── FORM SECTIONS ────────────────────────────────────────────────────── */
+.prc-form-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  background: var(--prc-slate-50);
+  padding: 0.9rem;
+  border-radius: var(--prc-radius-sm);
+  border: 1px solid var(--prc-slate-200);
+}
+
+.prc-form-section-title {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--prc-slate-800);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  border-bottom: 1px solid var(--prc-slate-200);
+  padding-bottom: 0.35rem;
+  margin: 0;
+}
+
+.prc-grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+}
+
+.prc-grid-3 {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 0.75rem;
+}
+
+@media (max-width: 650px) {
+  .prc-grid-2,
+  .prc-grid-3 {
+    grid-template-columns: 1fr;
+  }
+}
+
+.prc-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.prc-field label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--prc-slate-700);
+}
+
+.prc-field textarea {
+  resize: vertical;
+  min-height: 55px;
+}
+
+/* Alert Banner */
+.prc-alert {
+  padding: 0.75rem 1rem;
+  border-radius: var(--prc-radius-sm);
+  font-size: 0.8rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.prc-alert-warning {
+  background: var(--prc-warning-light);
+  border: 1px solid #fde68a;
+  color: #92400e;
+}
+
+.prc-alert-danger {
+  background: var(--prc-danger-light);
+  border: 1px solid #fecaca;
+  color: #991b1b;
+}
+
+.prc-alert-info {
+  background: var(--prc-cyan-light);
+  border: 1px solid #a5f3fc;
+  color: #155e75;
+}
+
+/* ── REPORTS & ANALYSIS MODULE ENHANCEMENTS ──────────────────────────── */
+.prc-subnav {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  background: var(--prc-slate-50);
+  padding: 0.35rem 0.6rem;
+  border-radius: var(--prc-radius-sm);
+  border: 1px solid var(--prc-slate-200);
+  overflow-x: auto;
+  white-space: nowrap;
+}
+
+.prc-subnav-btn {
+  padding: 0.38rem 0.75rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--prc-slate-600);
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.prc-subnav-btn:hover {
+  background: var(--prc-slate-200);
+  color: var(--prc-slate-900);
+}
+
+.prc-subnav-btn.active {
+  background: #ffffff;
+  border-color: var(--prc-slate-300);
+  color: var(--prc-primary);
+  box-shadow: var(--prc-shadow-sm);
+}
+
+.prc-report-types-pillbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  padding: 0.5rem 0;
+}
+
+.prc-report-pill {
+  padding: 0.3rem 0.65rem;
+  font-size: 0.73rem;
+  font-weight: 600;
+  border-radius: 9999px;
+  border: 1px solid var(--prc-slate-200);
+  background: #ffffff;
+  color: var(--prc-slate-700);
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.prc-report-pill:hover {
+  border-color: var(--prc-primary);
+  color: var(--prc-primary);
+}
+
+.prc-report-pill.active {
+  background: var(--prc-primary-light);
+  border-color: var(--prc-primary);
+  color: var(--prc-primary);
+}
+
+/* Insight Cards */
+.prc-insight-card {
+  background: #ffffff;
+  border-radius: var(--prc-radius);
+  border: 1px solid var(--prc-slate-200);
+  box-shadow: var(--prc-shadow-sm);
+  padding: 1rem 1.15rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  position: relative;
+  overflow: hidden;
+}
+
+.prc-insight-card.severity-high {
+  border-left: 4px solid var(--prc-danger);
+}
+
+.prc-insight-card.severity-medium {
+  border-left: 4px solid var(--prc-warning);
+}
+
+.prc-insight-card.severity-low {
+  border-left: 4px solid var(--prc-primary);
+}
+
+.prc-insight-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.prc-insight-title {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--prc-slate-900);
+  margin: 0;
+}
+
+.prc-insight-desc {
+  font-size: 0.78rem;
+  color: var(--prc-slate-600);
+  line-height: 1.4;
+  margin: 0;
+}
+
+.prc-insight-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.85rem;
+  font-size: 0.72rem;
+  color: var(--prc-slate-400);
+  background: var(--prc-slate-50);
+  padding: 0.4rem 0.65rem;
+  border-radius: 4px;
+}
+
+.prc-insight-action {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--prc-slate-800);
+  border-top: 1px dashed var(--prc-slate-200);
+  padding-top: 0.5rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+/* Saved Report Card */
+.prc-saved-card {
+  background: #ffffff;
+  border-radius: var(--prc-radius);
+  border: 1px solid var(--prc-slate-200);
+  box-shadow: var(--prc-shadow-sm);
+  padding: 1rem 1.15rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0.65rem;
+}
+
+.prc-saved-card-title {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--prc-slate-900);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+/* Print CSS */
+@media print {
+  .prc-header-actions,
+  .prc-tabs,
+  .prc-subnav,
+  .prc-toolbar,
+  .prc-actions-row,
+  .prc-btn,
+  .prc-action-btn {
+    display: none !important;
+  }
+  .prc-container {
+    padding: 0 !important;
+    gap: 0.5rem !important;
+  }
+  .prc-card,
+  .prc-table-container {
+    box-shadow: none !important;
+    border: 1px solid #000000 !important;
+  }
+}

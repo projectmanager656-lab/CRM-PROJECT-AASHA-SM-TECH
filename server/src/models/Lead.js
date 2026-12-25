@@ -4,10 +4,24 @@ const assignmentHistorySchema = new mongoose.Schema(
   {
     assignedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
     assignedByName: { type: String, default: '' },
-    assignedTo: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+    assignedTo: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
     assignedToName: { type: String, default: '' },
     assignedAt: { type: Date, default: Date.now },
     reason: { type: String, trim: true, default: '' },
+  },
+  { _id: true }
+);
+
+const leadAttachmentSchema = new mongoose.Schema(
+  {
+    name: { type: String, required: true, trim: true },
+    storedName: { type: String, required: true },
+    mimeType: { type: String, default: 'application/octet-stream' },
+    size: { type: Number, default: 0 },
+    category: { type: String, trim: true, default: 'General' },
+    uploadedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    uploadedByName: { type: String, default: '' },
+    uploadedAt: { type: Date, default: Date.now },
   },
   { _id: true }
 );
@@ -124,9 +138,10 @@ const leadSchema = new mongoose.Schema(
     convertedClient: { type: mongoose.Schema.Types.ObjectId, ref: 'Client', default: null },
     convertedDeal: { type: mongoose.Schema.Types.ObjectId, ref: 'Deal', default: null },
 
-    // Assignment & History
-    owner: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+    // Assignment, Attachments & History
+    owner: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null, index: true },
     sharedWith: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
+    attachments: [leadAttachmentSchema],
     assignmentHistory: [assignmentHistorySchema],
     history: [leadHistorySchema],
 

@@ -155,6 +155,34 @@ export class TaskController {
     const result = await TaskService.bulkOperations(req.body, req.user);
     res.json(successResponse(result, 'Bulk operation completed successfully'));
   });
+
+  // Escalations
+  static escalateTask = asyncHandler(async (req, res) => {
+    const task = await TaskService.escalateTask(req.params.id, req.body, req.user);
+    res.json(successResponse(task, 'Task escalated successfully'));
+  });
+
+  static resolveEscalation = asyncHandler(async (req, res) => {
+    const task = await TaskService.resolveEscalation(req.params.id, req.body, req.user);
+    res.json(successResponse(task, 'Escalation resolved successfully'));
+  });
+
+  // Dependencies
+  static addDependency = asyncHandler(async (req, res) => {
+    const task = await TaskService.addDependency(req.params.id, req.body, req.user);
+    res.status(201).json(createdResponse(task, 'Task dependency added successfully'));
+  });
+
+  static removeDependency = asyncHandler(async (req, res) => {
+    const task = await TaskService.removeDependency(req.params.id, req.params.depTaskId, req.user);
+    res.json(successResponse(task, 'Task dependency removed successfully'));
+  });
+
+  // Workload & Productivity Analytics
+  static getWorkloadAnalytics = asyncHandler(async (req, res) => {
+    const analytics = await TaskService.getWorkloadAnalytics(req.query || {}, req.user);
+    res.json(successResponse(analytics, 'Workload analytics retrieved successfully'));
+  });
 }
 
 export default TaskController;

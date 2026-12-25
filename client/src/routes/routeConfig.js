@@ -127,8 +127,17 @@ const Unauthorized = () => React.createElement(
   React.createElement('p', null, "You don't have permission to access this page.")
 );
 
-const withProtected = (Component, requiredRoles = ['employee'], permission = null) =>
-  () => React.createElement(ProtectedRoute, { requiredRoles, permission }, React.createElement(Component));
+const DEPT_GROUPS = {
+  HR: ['HR', 'HUMAN RESOURCES', 'HUMAN RESOURCE', 'HR DEPARTMENT', 'HR & ADMIN', 'PEOPLE & HR'],
+  FINANCE: ['FINANCE', 'FINANCE DEPARTMENT', 'FINANCE & ACCOUNTS', 'ACCOUNTS & FINANCE'],
+  BD: ['BUSINESS DEVELOPMENT', 'BD', 'SALES', 'BUSINESS', 'SALES & BD', 'BD DEPARTMENT'],
+  IT: ['IT', 'TECH', 'INFORMATION TECHNOLOGY', 'IT DEPARTMENT', 'TECH DEPARTMENT'],
+  DIGITAL_MARKETING: ['DIGITAL MARKETING'],
+  VIDEO_EDITOR: ['VIDEO EDITOR'],
+};
+
+const withProtected = (Component, requiredRoles = ['employee'], permission = null, allowedDepartments = null) =>
+  () => React.createElement(ProtectedRoute, { requiredRoles, permission, allowedDepartments }, React.createElement(Component));
 
 const withUserSplash = (Component) => () => React.createElement(UserSplash, null, React.createElement(Component));
 
@@ -143,7 +152,7 @@ const routeConfig = [
   { path: '/admin/register', component: AdminRegister, layout: BlankLayout },
   { path: '/super-admin/login', component: SuperAdminLogin, layout: BlankLayout },
   { path: '/unauthorized', component: Unauthorized, layout: BlankLayout },
-  { path: '/dashboard/hr', component: withProtected(HRDashboard, ['employee', 'user', 'admin', 'super_admin']), layout: BlankLayout },
+  { path: '/dashboard/hr', component: withProtected(HRDashboard, ['employee', 'user', 'admin', 'super_admin'], null, DEPT_GROUPS.HR), layout: BlankLayout },
   { path: '/dashboard/finance', component: withProtected(FinanceDashboard, ['employee', 'user']), layout: BlankLayout },
   { path: '/dashboard/business-development', component: withProtected(BusinessDevelopmentDashboard, ['employee', 'user']), layout: BlankLayout },
   { path: '/dashboard/digital-marketing', component: withProtected(DigitalMarketingDashboard, ['employee', 'user']), layout: BlankLayout },

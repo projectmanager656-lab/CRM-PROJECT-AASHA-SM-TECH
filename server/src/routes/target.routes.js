@@ -1,11 +1,20 @@
 import { Router } from 'express';
 import TargetController from '../controllers/TargetController.js';
-import { authenticateToken } from '../middleware/auth.middleware.js';
+import { authenticateToken, authorizeDepartment, isBDDepartment } from '../middleware/auth.middleware.js';
 
 const router = Router();
 
-// All target routes require authentication
+// All target routes require authentication & Business Development (or Admin) access
 router.use(authenticateToken);
+router.use(
+  authorizeDepartment(
+    (dept, user) =>
+      isBDDepartment(dept) ||
+      String(user?.rbacRoleKey || '').toLowerCase().includes('bd') ||
+      String(user?.rbacRoleKey || '').toLowerCase().includes('sales'),
+    'Access denied: Business Development department or Admin role required'
+  )
+);
 
 // ── Metrics & Root Collections ──
 router.get('/metrics', TargetController.getMetrics);

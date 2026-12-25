@@ -2,13 +2,22 @@ import mongoose from 'mongoose';
 import Expense from '../models/Expense.js';
 import User from '../models/User.js';
 import { createNotFoundError, createValidationError, createForbiddenError } from '../utils/apiError.js';
+import { effectiveDepartment, isFinanceDepartment, isHrDepartment } from '../middleware/auth.middleware.js';
 import { createdResponse, successResponse } from '../utils/apiResponse.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 
 const isHrOrAdmin = (user) =>
-  ['admin', 'super_admin'].includes(user?.role) ||
-  String(user?.department || '').trim().toUpperCase() === 'HR' ||
-  String(user?.department || '').trim().toUpperCase() === 'FINANCE';
+  ['admin', 'super_admin'].includes(String(user?.role || '').trim().toLowerCase()) ||
+  isHrDepartment(effectiveDepartment(user)) ||
+  isFinanceDepartment(effectiveDepartment(user));
+
+const isExpenseOwner = (expense, user) => {
+  const uid = String(user?.userId || user?._id || '');
+  if (!uid || !expense) return false;
+  const empId = String(expense.employee?._id || expense.employee || '');
+  const recId = String(expense.recordedBy?._id || expense.recordedBy || '');
+  return empId === uid || recId === uid;
+};
 
 export const ExpenseController = {
   // 1. List Expenses with Search & Filters
@@ -47,15 +56,29 @@ export const ExpenseController = {
       }
     }
 
+    const conditions = [];
+    if (!isHrOrAdmin(req.user)) {
+      const uid = req.user.userId;
+      conditions.push({ $or: [{ employee: uid }, { recordedBy: uid }] });
+    }
+
     if (search && String(search).trim()) {
       const q = String(search).trim();
-      filter.$or = [
-        { title: { $regex: q, $options: 'i' } },
-        { vendorName: { $regex: q, $options: 'i' } },
-        { receiptNumber: { $regex: q, $options: 'i' } },
-        { description: { $regex: q, $options: 'i' } },
-        { employeeName: { $regex: q, $options: 'i' } },
-      ];
+      conditions.push({
+        $or: [
+          { title: { $regex: q, $options: 'i' } },
+          { vendorName: { $regex: q, $options: 'i' } },
+          { receiptNumber: { $regex: q, $options: 'i' } },
+          { description: { $regex: q, $options: 'i' } },
+          { employeeName: { $regex: q, $options: 'i' } },
+        ],
+      });
+    }
+
+    if (conditions.length === 1) {
+      Object.assign(filter, conditions[0]);
+    } else if (conditions.length > 1) {
+      filter.$and = conditions;
     }
 
     const expenses = await Expense.find(filter)
@@ -75,6 +98,9 @@ export const ExpenseController = {
       .populate('approvedBy', 'firstName lastName email');
 
     if (!expense) throw createNotFoundError('Expense record not found');
+    if (!isHrOrAdmin(req.user) && !isExpenseOwner(expense, req.user)) {
+      throw createForbiddenError('Access denied: You can only view your own expenses');
+    }
     res.json(successResponse(expense, 'Expense retrieved successfully'));
   }),
 
@@ -103,9 +129,10 @@ export const ExpenseController = {
       throw createValidationError('Title, category, and valid amount are required');
     }
 
-    const empId = employeeId || empRef;
+    const privileged = isHrOrAdmin(req.user);
+    const empId = privileged ? (employeeId || empRef) : req.user?.userId;
     let resolvedName = employeeName || '';
-    let resolvedDept = department || 'Finance';
+    let resolvedDept = department || (privileged ? 'Finance' : (req.user?.department || 'General'));
 
     if (empId && mongoose.Types.ObjectId.isValid(empId)) {
       const empUser = await User.findById(empId).select('firstName lastName email personalInfo jobDetails department');
@@ -129,7 +156,7 @@ export const ExpenseController = {
       currency: currency || 'INR',
       expenseDate: expenseDate ? new Date(expenseDate) : new Date(),
       paymentMethod: paymentMethod || 'Bank Transfer',
-      paymentStatus: paymentStatus || 'Pending',
+      paymentStatus: privileged ? (paymentStatus || 'Pending') : 'Pending',
       vendorName: vendorName ? vendorName.trim() : '',
       receiptNumber: generatedReceipt,
       receiptUrl: receiptUrl || '',
@@ -152,28 +179,55 @@ export const ExpenseController = {
     const existing = await Expense.findById(req.params.id);
     if (!existing) throw createNotFoundError('Expense record not found');
 
-    const allowedUpdates = [
-      'title',
-      'category',
-      'department',
-      'amount',
-      'currency',
-      'expenseDate',
-      'paymentMethod',
-      'paymentStatus',
-      'vendorName',
-      'receiptNumber',
-      'receiptUrl',
-      'description',
-      'employeeName',
-      'tags',
-    ];
+    const privileged = isHrOrAdmin(req.user);
+    if (!privileged) {
+      if (!isExpenseOwner(existing, req.user)) {
+        throw createForbiddenError('Access denied: You can only edit your own expenses');
+      }
+      if (existing.paymentStatus !== 'Pending') {
+        throw createForbiddenError('Only pending expenses can be edited by an employee');
+      }
+      if (req.body.paymentStatus !== undefined && req.body.paymentStatus !== existing.paymentStatus) {
+        throw createForbiddenError('Employees cannot change expense approval or payment status');
+      }
+    }
+
+    const allowedUpdates = privileged
+      ? [
+          'title',
+          'category',
+          'department',
+          'amount',
+          'currency',
+          'expenseDate',
+          'paymentMethod',
+          'paymentStatus',
+          'vendorName',
+          'receiptNumber',
+          'receiptUrl',
+          'description',
+          'employeeName',
+          'tags',
+        ]
+      : [
+          'title',
+          'category',
+          'amount',
+          'currency',
+          'expenseDate',
+          'paymentMethod',
+          'vendorName',
+          'receiptNumber',
+          'receiptUrl',
+          'description',
+          'tags',
+        ];
 
     allowedUpdates.forEach((f) => {
       if (req.body[f] !== undefined) existing[f] = req.body[f];
     });
 
-    if (req.body.employee && mongoose.Types.ObjectId.isValid(req.body.employee)) {
+    if (privileged && req.body.employee && mongoose.Types.ObjectId.isValid(req.body.employee)) {
       existing.employee = req.body.employee;
     }
 

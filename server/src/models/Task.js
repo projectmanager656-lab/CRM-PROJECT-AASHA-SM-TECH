@@ -186,9 +186,13 @@ const taskSchema = new Schema(
     assignedByName: { type: String, default: '' },
     assignmentDate: { type: Date, default: Date.now },
 
-    // Project & Milestone linkage
+    // Project, Lead, Client & Milestone linkage
     projectId: { type: Schema.Types.ObjectId, ref: 'Project', default: null, index: true },
     projectName: { type: String, default: '' },
+    leadId: { type: Schema.Types.ObjectId, ref: 'Lead', default: null, index: true },
+    leadName: { type: String, default: '' },
+    clientId: { type: Schema.Types.ObjectId, ref: 'Client', default: null, index: true },
+    clientName: { type: String, default: '' },
     milestoneId: { type: String, default: '' },
     milestoneTitle: { type: String, default: '' },
     parentTaskId: { type: Schema.Types.ObjectId, ref: 'Task', default: null },
@@ -247,10 +251,26 @@ const taskSchema = new Schema(
     reviewedAt: { type: Date, default: null },
     reviewDecision: {
       type: String,
-      enum: ['None', 'Pending', 'Approved', 'Changes Requested'],
+      enum: ['None', 'Pending', 'Approved', 'Changes Requested', 'Rejected'],
       default: 'None',
     },
     reviewNotes: { type: String, default: '' },
+
+    // Escalation Management
+    escalation: {
+      isEscalated: { type: Boolean, default: false, index: true },
+      level: { type: String, enum: ['None', 'L1', 'L2', 'L3'], default: 'None' },
+      reason: { type: String, default: '' },
+      escalatedTo: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+      escalatedToName: { type: String, default: '' },
+      escalatedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+      escalatedByName: { type: String, default: '' },
+      escalatedAt: { type: Date, default: null },
+      resolvedAt: { type: Date, default: null },
+      resolvedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+      resolvedByName: { type: String, default: '' },
+      resolutionNotes: { type: String, default: '' },
+    },
 
     // Retention & Author
     isArchived: { type: Boolean, default: false, index: true },
