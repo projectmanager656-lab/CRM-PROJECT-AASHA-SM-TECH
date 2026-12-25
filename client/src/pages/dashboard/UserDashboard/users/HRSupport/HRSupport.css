@@ -298,15 +298,51 @@
   background: #ffffff;
   border: 1px solid #e2e8f0;
   border-radius: 10px;
-  overflow: hidden;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent;
+  box-sizing: border-box;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+}
+
+.hrs-table-container::-webkit-scrollbar {
+  height: 8px;
+}
+
+.hrs-table-container::-webkit-scrollbar-track {
+  background: #f8fafc;
+  border-radius: 0 0 10px 10px;
+}
+
+.hrs-table-container::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 999px;
+}
+
+.hrs-table-container::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
 }
 
 .hrs-table {
   width: 100%;
+  min-width: 1220px;
   border-collapse: collapse;
   font-size: 0.825rem;
   text-align: left;
+  table-layout: auto;
+}
+
+.hrs-table th:last-child,
+.hrs-table td:last-child {
+  width: 1%;
+  white-space: nowrap;
+  text-align: right;
+  padding-right: 1rem;
 }
 
 .hrs-table th {
@@ -444,10 +480,12 @@
 
 /* Action Button Group */
 .hrs-actions-row {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 0.35rem;
+  justify-content: flex-end;
+  gap: 0.4rem;
   flex-wrap: nowrap;
+  white-space: nowrap;
 }
 
 .hrs-action-btn {
@@ -851,4 +889,29 @@
   text-align: right;
   font-weight: 700;
   color: #0f172a;
+}
+
+@media (max-width: 768px) {
+  .hrs-header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.75rem;
+  }
+
+  .hrs-kpi-grid {
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  }
+
+  .hrs-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .hrs-actions-row {
+    flex-wrap: nowrap;
+  }
+
+  .hrs-reports-grid {
+    grid-template-columns: 1fr;
+  }
 }

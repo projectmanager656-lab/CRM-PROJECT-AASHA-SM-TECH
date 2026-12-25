@@ -37,8 +37,15 @@ export default function NotificationDropdown() {
         setIsOpen(false);
       }
     };
+    const handleEscape = (event) => {
+      if (event.key === 'Escape') setIsOpen(false);
+    };
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleEscape);
+    };
   }, []);
 
   const markAsRead = async (e, id) => {
@@ -73,12 +80,16 @@ export default function NotificationDropdown() {
     <div className="header-dropdown-container" ref={dropdownRef} style={{ position: 'relative' }}>
       <button 
         type="button" 
-        className="header-icon-button" 
+        className={`header-icon-button crm-bell-btn ${isOpen ? 'active' : ''}`}
         onClick={() => setIsOpen(!isOpen)}
         aria-label="Notifications"
+        title="Notifications"
       >
-        🔔
-        {unreadCount > 0 && <span className="notification-badge">{unreadCount}</span>}
+        <svg className="crm-bell-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+          <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+        </svg>
+        {unreadCount > 0 && <span className="notification-badge">{unreadCount > 99 ? '99+' : unreadCount}</span>}
       </button>
 
       {isOpen && (

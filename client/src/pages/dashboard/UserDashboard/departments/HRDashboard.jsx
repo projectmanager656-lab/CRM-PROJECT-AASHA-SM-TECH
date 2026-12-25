@@ -101,7 +101,7 @@ export default function HRDashboard() {
 
     const requests = [
       apiClient.get('/users').catch(() => ({ data: { data: [] } })),
-      apiClient.get('/admin/departments').catch(() => apiClient.get('/departments')).catch(() => ({ data: { data: [] } })),
+      apiClient.get('/departments').catch(() => ({ data: { data: [] } })),
       apiClient.get('/attendance', { params: { date: todayDateStr } }).catch(() => ({ data: { data: [] } })),
       apiClient.get('/leave-requests').catch(() => ({ data: { data: [] } })),
       apiClient.get('/payroll', { params: { month: new Date().toISOString().slice(0, 7) } }).catch(() => ({ data: { data: [] } })),
@@ -135,7 +135,7 @@ export default function HRDashboard() {
   // 1. Total Active Employees from MongoDB users collection
   const activeEmployees = useMemo(() => {
     return employees.filter(
-      (e) => e.role === 'employee' && e.isActive !== false && e.employmentStatus !== 'Exited' && e.employmentStatus !== 'Terminated'
+      (e) => ['employee', 'user'].includes(e.role) && e.isActive !== false && e.employmentStatus !== 'Exited' && e.employmentStatus !== 'Terminated'
     );
   }, [employees]);
 
@@ -193,7 +193,7 @@ export default function HRDashboard() {
   // Department Headcount Data for Bar Chart
   const departmentHeadcounts = useMemo(() => {
     const deptMap = {};
-    const standardDepts = ['HR', 'Finance', 'Business Development', 'Digital Marketing', 'Video Editor', 'Tech'];
+    const standardDepts = ['HR', 'Finance', 'Business Development', 'Digital Marketing', 'Video Editor', 'Tech', 'IT'];
     const allDeptNames = standardDepts;
 
     allDeptNames.forEach((name) => {

@@ -53,7 +53,7 @@ const getBase64ImageFromUrl = (url) => {
   });
 };
 
-const OFFICIAL_DEPARTMENTS = ['HR', 'Finance', 'Business Development', 'Digital Marketing', 'Video Editor', 'Tech'];
+const OFFICIAL_DEPARTMENTS = ['HR', 'Finance', 'Business Development', 'Digital Marketing', 'Video Editor', 'Tech', 'IT'];
 const PIPELINE_MAIN_STAGES = ['Applied', 'Screening', 'Shortlisted', 'Assessment', 'Interview', 'Technical Round', 'Final / HR Round', 'Selected', 'Offer', 'Hired'];
 const PIPELINE_TERMINAL_STAGES = ['Rejected', 'Withdrawn', 'On Hold'];
 const ALL_PIPELINE_STAGES = [...PIPELINE_MAIN_STAGES, ...PIPELINE_TERMINAL_STAGES];
@@ -914,7 +914,7 @@ export default function Recruitment() {
     setError('');
     setConflictWarning('');
     try {
-      await apiClient.put(`/recruitment/candidates/${candId}/interviews/${selectedInterview._id}`, {
+      await apiClient.patch(`/recruitment/candidates/${candId}/interviews/${selectedInterview._id}`, {
         date: rescheduleForm.date,
         time: rescheduleForm.time,
         duration: rescheduleForm.duration,
@@ -956,7 +956,7 @@ export default function Recruitment() {
     setSubmitting(true);
     setError('');
     try {
-      await apiClient.put(`/recruitment/candidates/${candId}/interviews/${selectedInterview._id}`, {
+      await apiClient.patch(`/recruitment/candidates/${candId}/interviews/${selectedInterview._id}`, {
         status: 'Cancelled',
         cancellationReason: cancelForm.reason || 'Cancelled by HR'
       });
@@ -1004,7 +1004,7 @@ export default function Recruitment() {
     setSubmitting(true);
     setError('');
     try {
-      await apiClient.put('/recruitment/candidates/' + selectedCandidate._id + '/interviews/' + selectedInterview._id, {
+      await apiClient.patch('/recruitment/candidates/' + selectedCandidate._id + '/interviews/' + selectedInterview._id, {
         feedback: feedbackForm,
         status: 'Completed'
       });

@@ -1,9 +1,23 @@
 /* HR Department Management Styles */
+@keyframes hrDeptFadeInUp {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 .hr-dept-container {
   padding: 0.5rem 0.75rem 2.5rem;
   max-width: 1560px;
+
   margin: 0;
   font-family: inherit;
+  animation: hrDeptFadeInUp 0.35s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .hr-dept-header {
@@ -307,4 +321,131 @@
   .hr-dept-summary-grid {
     grid-template-columns: 1fr 1fr;
   }
+}
+
+/* ── Department Specific KPI Grid: 3 equal cards spanning full width ── */
+.hr-dept-stats-grid {
+  display: grid !important;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  gap: 1rem !important;
+  margin-bottom: 1.25rem !important;
+  width: 100% !important;
+}
+
+.hr-dept-stats-grid .hr-emp-stat-card {
+  min-height: 72px !important;
+  padding: 0.85rem 1.15rem !important;
+  border-radius: 10px !important;
+}
+
+.hr-dept-stats-grid .hr-emp-stat-body {
+  min-width: 0 !important;
+  overflow: visible !important;
+}
+
+.hr-dept-stats-grid .hr-emp-stat-body span {
+  font-size: 0.76rem !important;
+  font-weight: 700 !important;
+  text-transform: uppercase !important;
+  color: #64748b !important;
+  letter-spacing: 0.04em !important;
+  white-space: nowrap !important;
+  overflow: visible !important;
+  text-overflow: clip !important;
+}
+
+.hr-dept-stats-grid .hr-emp-stat-body strong {
+  font-size: 1.65rem !important;
+  font-weight: 800 !important;
+  color: #0f172a !important;
+  line-height: 1.1 !important;
+  margin-top: 2px !important;
+}
+
+@media (max-width: 900px) {
+  .hr-dept-stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}
+
+@media (max-width: 550px) {
+  .hr-dept-stats-grid {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+/* ── Actions Row: ALL BUTTONS IN ONE HORIZONTAL ROW ── */
+.hr-dept-actions-row,
+.hr-emp-actions,
+.hr-emp-actions-row {
+  display: inline-flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 0.5rem !important;
+  white-space: nowrap !important;
+  flex-wrap: nowrap !important;
+}
+
+.hr-dept-actions-row .hr-emp-action-btn,
+.hr-emp-actions .hr-emp-action-btn,
+.hr-emp-actions-row .hr-emp-action-btn {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  padding: 0.35rem 0.75rem !important;
+  border-radius: 6px !important;
+  font-size: 0.78rem !important;
+  font-weight: 600 !important;
+  cursor: pointer !important;
+  border: 1px solid transparent !important;
+  transition: all 0.15s ease !important;
+  white-space: nowrap !important;
+  min-width: 54px !important;
+  height: 28px !important;
+  line-height: 1 !important;
+  flex: 0 0 auto !important;
+  text-decoration: none !important;
+}
+
+.hr-dept-actions-row .hr-emp-action-btn:hover,
+.hr-emp-actions .hr-emp-action-btn:hover,
+.hr-emp-actions-row .hr-emp-action-btn:hover {
+  transform: translateY(-1px);
+}
+
+.hr-emp-action-btn.view {
+  background: #eff6ff !important;
+  color: #1d4ed8 !important;
+  border-color: #bfdbfe !important;
+}
+
+.hr-emp-action-btn.view:hover {
+  background: #dbeafe !important;
+  color: #1e40af !important;
+  border-color: #93c5fd !important;
+}
+
+.hr-emp-action-btn.edit {
+  background: #f8fafc !important;
+  color: #334155 !important;
+  border-color: #cbd5e1 !important;
+}
+
+.hr-emp-action-btn.edit:hover {
+  background: #f1f5f9 !important;
+  color: #0f172a !important;
+  border-color: #94a3b8 !important;
+}
+
+.hr-emp-action-btn.delete {
+  background: #fee2e2 !important;
+  color: #dc2626 !important;
+  border-color: #fecaca !important;
+}
+
+.hr-emp-action-btn.delete:hover {
+  background: #fecaca !important;
+  color: #b91c1c !important;
+  border-color: #fca5a5 !important;
 }

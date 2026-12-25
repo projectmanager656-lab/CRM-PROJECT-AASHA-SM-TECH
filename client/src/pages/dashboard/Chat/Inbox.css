@@ -267,3 +267,31 @@
   text-overflow: ellipsis;
   max-width: 200px;
 }
+
+@media (max-width: 768px) {
+  .inbox-container {
+    flex-direction: column;
+    height: auto;
+    min-height: calc(100vh - 130px);
+    margin: 0.5rem;
+  }
+
+  .inbox-sidebar {
+    width: 100%;
+    max-height: 240px;
+    border-right: none;
+    border-bottom: 1px solid #e2e8f0;
+  }
+
+  .inbox-main {
+    min-height: 360px;
+  }
+
+  .message-bubble {
+    max-width: 85%;
+  }
+
+  .truncate {
+    max-width: 160px;
+  }
+}

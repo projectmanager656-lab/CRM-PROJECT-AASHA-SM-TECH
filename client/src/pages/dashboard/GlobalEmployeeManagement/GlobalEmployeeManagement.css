@@ -1,0 +1,1384 @@
+/* ═══════════════════════════════════════════════════════════════
+   Global Employee Management System — Enterprise HRMS Styling
+   ═══════════════════════════════════════════════════════════════ */
+
+.gem-container {
+  padding: 1.25rem 1.5rem 3rem;
+  max-width: 100%;
+  box-sizing: border-box;
+  font-family: inherit;
+  color: #1e293b;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+/* ── Top Header ── */
+.gem-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 1rem;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 1.25rem 1.5rem;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+}
+
+.gem-title-area h1 {
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: #0f172a;
+  margin: 0 0 0.25rem 0;
+  letter-spacing: -0.01em;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.gem-title-area p {
+  color: #64748b;
+  font-size: 0.85rem;
+  margin: 0;
+}
+
+.gem-header-actions {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+/* ── Primary & Secondary Buttons ── */
+.gem-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  background: #2563eb;
+  color: #ffffff;
+  border: 1px solid #1d4ed8;
+  padding: 0.55rem 1rem;
+  border-radius: 8px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  box-shadow: 0 1px 2px rgba(37, 99, 235, 0.12);
+}
+
+.gem-btn-primary:hover {
+  background: #1d4ed8;
+  box-shadow: 0 2px 4px rgba(37, 99, 235, 0.2);
+}
+
+.gem-btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  background: #ffffff;
+  color: #334155;
+  border: 1px solid #cbd5e1;
+  padding: 0.55rem 0.9rem;
+  border-radius: 8px;
+  font-size: 0.84rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.gem-btn-secondary:hover {
+  background: #f8fafc;
+  border-color: #94a3b8;
+  color: #0f172a;
+}
+
+.gem-btn-danger {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  background: #fff1f2;
+  color: #e11d48;
+  border: 1px solid #fecdd3;
+  padding: 0.5rem 0.85rem;
+  border-radius: 7px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.gem-btn-danger:hover {
+  background: #e11d48;
+  color: #ffffff;
+  border-color: #e11d48;
+}
+
+/* ── Navigation Tabs Bar ── */
+.gem-tabs-bar {
+  display: flex;
+  gap: 0.35rem;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 0.4rem;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.gem-tabs-bar::-webkit-scrollbar {
+  height: 5px;
+}
+
+.gem-tabs-bar::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 3px;
+}
+
+.gem-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.55rem 0.95rem;
+  border-radius: 7px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #64748b;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+
+.gem-tab-btn:hover {
+  background: #f1f5f9;
+  color: #1e293b;
+}
+
+.gem-tab-btn.active {
+  background: #2563eb;
+  color: #ffffff;
+  box-shadow: 0 1px 2px rgba(37, 99, 235, 0.2);
+}
+
+.gem-tab-badge {
+  background: rgba(0, 0, 0, 0.08);
+  padding: 0.1rem 0.45rem;
+  border-radius: 10px;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.gem-tab-btn.active .gem-tab-badge {
+  background: rgba(255, 255, 255, 0.25);
+  color: #ffffff;
+}
+
+/* ── Content Panes ── */
+.gem-pane {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 1.5rem;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+  min-width: 0;
+  box-sizing: border-box;
+  animation: fadeIn 0.2s ease-in-out;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.gem-pane-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 1.25rem;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.gem-pane-header h3 {
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: #0f172a;
+  margin: 0 0 0.2rem 0;
+}
+
+.gem-pane-header p {
+  color: #64748b;
+  font-size: 0.82rem;
+  margin: 0;
+}
+
+/* ── KPI Grid ── */
+.gem-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.85rem;
+  margin-bottom: 1.25rem;
+}
+
+@media (max-width: 1200px) {
+  .gem-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .gem-kpi-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.gem-kpi-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 1rem 1.15rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.gem-kpi-card:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.07);
+}
+
+.gem-kpi-info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.gem-kpi-label {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: #64748b;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.gem-kpi-value {
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: #0f172a;
+  line-height: 1.2;
+}
+
+.gem-kpi-sub {
+  font-size: 0.72rem;
+  color: #94a3b8;
+}
+
+.gem-kpi-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.gem-icon-blue { background: #eff6ff; color: #2563eb; }
+.gem-icon-green { background: #ecfdf5; color: #059669; }
+.gem-icon-amber { background: #fffbeb; color: #d97706; }
+.gem-icon-purple { background: #faf5ff; color: #7c3aed; }
+.gem-icon-rose { background: #fff1f2; color: #e11d48; }
+.gem-icon-indigo { background: #e0e7ff; color: #4338ca; }
+.gem-icon-cyan { background: #ecfeff; color: #0891b2; }
+
+/* ── Filter Toolbar ── */
+.gem-filter-bar {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  margin-bottom: 1.25rem;
+  flex-wrap: wrap;
+  background: #f8fafc;
+  padding: 0.75rem 1rem;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+}
+
+.gem-search-input {
+  flex: 1;
+  min-width: 220px;
+  padding: 0.45rem 0.75rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  font-size: 0.82rem;
+  outline: none;
+  background: #ffffff;
+}
+
+.gem-search-input:focus {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.1);
+}
+
+.gem-select {
+  padding: 0.45rem 0.75rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  font-size: 0.82rem;
+  background: #ffffff;
+  color: #334155;
+  outline: none;
+  cursor: pointer;
+}
+
+.gem-select:focus {
+  border-color: #2563eb;
+}
+
+/* ── Tables ── */
+.gem-table-container {
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #ffffff;
+}
+
+.gem-table-scroll {
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.gem-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 0.82rem;
+}
+
+.gem-table thead th {
+  background: #f8fafc;
+  padding: 0.75rem 1rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: #475569;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  border-bottom: 1px solid #e2e8f0;
+  white-space: nowrap;
+}
+
+.gem-table tbody tr {
+  border-bottom: 1px solid #f1f5f9;
+  transition: background 0.1s ease;
+}
+
+.gem-table tbody tr:hover {
+  background: #f8fafc;
+}
+
+.gem-table td {
+  padding: 0.75rem 1rem;
+  vertical-align: middle;
+  color: #334155;
+}
+
+/* ── Badges ── */
+.gem-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.2rem 0.55rem;
+  border-radius: 6px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.gem-badge-active { background: #dcfce7; color: #15803d; }
+.gem-badge-probation { background: #fef3c7; color: #b45309; }
+.gem-badge-notice { background: #fed7aa; color: #c2410c; }
+.gem-badge-onleave { background: #f3e8ff; color: #7e22ce; }
+.gem-badge-terminated { background: #fee2e2; color: #b91c1c; }
+.gem-badge-inactive { background: #f1f5f9; color: #64748b; }
+.gem-badge-code { background: #eff6ff; color: #1d4ed8; font-family: monospace; font-size: 0.75rem; }
+
+/* ── Action Buttons Inside Tables ── */
+.gem-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.35rem 0.6rem;
+  border-radius: 6px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #334155;
+  font-size: 0.76rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.12s ease;
+  white-space: nowrap;
+}
+
+.gem-action-btn:hover {
+  background: #f1f5f9;
+  border-color: #94a3b8;
+  color: #0f172a;
+}
+
+.gem-action-icon {
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  color: #64748b;
+  padding: 0.25rem;
+  border-radius: 4px;
+  transition: color 0.12s;
+}
+
+.gem-action-icon:hover {
+  color: #2563eb;
+  background: #eff6ff;
+}
+
+/* ── Department Cards Grid ── */
+.gem-dept-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+}
+
+.gem-dept-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 1.25rem;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
+  cursor: pointer;
+  transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.gem-dept-card:hover {
+  transform: translateY(-2px);
+  border-color: #93c5fd;
+  box-shadow: 0 4px 6px -1px rgba(37, 99, 235, 0.08);
+}
+
+.gem-dept-card.selected {
+  border-color: #2563eb;
+  background: #f0f7ff;
+}
+
+.gem-dept-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 0.75rem;
+}
+
+.gem-dept-name {
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.gem-dept-stat-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.5rem;
+  text-align: center;
+  margin-top: 0.85rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid #f1f5f9;
+}
+
+.gem-dept-stat-val {
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.gem-dept-stat-lbl {
+  font-size: 0.7rem;
+  color: #64748b;
+  text-transform: uppercase;
+}
+
+/* ── Corporate ID Card Styling ── */
+.gem-idcard-wrap {
+  display: flex;
+  gap: 2rem;
+  justify-content: center;
+  flex-wrap: wrap;
+  padding: 1.5rem 0;
+}
+
+.gem-idcard-box {
+  width: 320px;
+  height: 480px;
+  border-radius: 16px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  font-family: inherit;
+}
+
+.gem-idcard-header {
+  background: linear-gradient(135deg, #1e3a8a 0%, #2563eb 100%);
+  color: #ffffff;
+  padding: 0.85rem 1rem 2rem;
+  text-align: center;
+  position: relative;
+}
+
+.gem-idcard-logo-container {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  margin-bottom: 0.35rem;
+}
+
+.gem-idcard-logo {
+  height: 24px;
+  max-width: 120px;
+  object-fit: contain;
+  background: #ffffff;
+  padding: 2px 8px;
+  border-radius: 4px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+  display: inline-block;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.gem-idcard-header h4 {
+  font-size: 0.95rem;
+  font-weight: 800;
+  margin: 0;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.gem-idcard-header p {
+  font-size: 0.65rem;
+  opacity: 0.85;
+  margin: 0.2rem 0 0 0;
+}
+
+.gem-idcard-avatar-wrap {
+  margin-top: -38px;
+  display: flex;
+  justify-content: center;
+  z-index: 2;
+}
+
+.gem-idcard-avatar {
+  width: 80px;
+  height: 80px;
+  border-radius: 50%;
+  border: 4px solid #ffffff;
+  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.15);
+  background: #e2e8f0;
+  object-fit: cover;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.6rem;
+  font-weight: 700;
+  color: #2563eb;
+}
+
+.gem-idcard-body {
+  padding: 0.75rem 1.25rem 1.25rem;
+  text-align: center;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.gem-idcard-empname {
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: #0f172a;
+  margin: 0.25rem 0 0.15rem;
+}
+
+.gem-idcard-empdesig {
+  font-size: 0.8rem;
+  color: #2563eb;
+  font-weight: 600;
+}
+
+.gem-idcard-details {
+  margin-top: 1rem;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  font-size: 0.76rem;
+  background: #f8fafc;
+  padding: 0.75rem;
+  border-radius: 8px;
+  border: 1px solid #f1f5f9;
+}
+
+.gem-idcard-details-row {
+  display: flex;
+  justify-content: space-between;
+}
+
+.gem-idcard-details-row span {
+  color: #64748b;
+}
+
+.gem-idcard-details-row strong {
+  color: #0f172a;
+}
+
+.gem-idcard-footer {
+  margin-top: auto;
+  padding-top: 0.75rem;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-top: 1px dashed #e2e8f0;
+}
+
+.gem-idcard-qr {
+  font-family: monospace;
+  font-size: 0.65rem;
+  background: #f1f5f9;
+  padding: 0.25rem 0.4rem;
+  border-radius: 4px;
+  color: #334155;
+}
+
+/* ── Modal & Drawer Overlays ── */
+.gem-modal-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(15, 23, 42, 0.5);
+  backdrop-filter: blur(2px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+  padding: 1.5rem;
+  animation: fadeIn 0.15s ease-out;
+}
+
+.gem-modal-card {
+  background: #ffffff;
+  border-radius: 12px;
+  width: 100%;
+  max-width: 650px;
+  max-height: 90vh;
+  overflow-y: auto;
+  box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.15);
+  display: flex;
+  flex-direction: column;
+}
+
+.gem-modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 1.25rem 1.5rem;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.gem-modal-header h3 {
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: #0f172a;
+  margin: 0;
+}
+
+.gem-modal-close {
+  background: transparent;
+  border: none;
+  font-size: 1.25rem;
+  cursor: pointer;
+  color: #64748b;
+  padding: 0.25rem;
+  border-radius: 4px;
+}
+
+.gem-modal-close:hover {
+  color: #0f172a;
+  background: #f1f5f9;
+}
+
+.gem-modal-body {
+  padding: 1.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.gem-modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.75rem;
+  padding: 1rem 1.5rem;
+  border-top: 1px solid #e2e8f0;
+  background: #f8fafc;
+  border-radius: 0 0 12px 12px;
+}
+
+.gem-form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.gem-form-group label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #334155;
+}
+
+.gem-form-input, .gem-form-select, .gem-form-textarea {
+  padding: 0.55rem 0.75rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  font-size: 0.84rem;
+  color: #0f172a;
+  outline: none;
+  background: #ffffff;
+  font-family: inherit;
+}
+
+.gem-form-input:focus, .gem-form-select:focus, .gem-form-textarea:focus {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.1);
+}
+
+.gem-form-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 1rem;
+}
+
+/* ── Print Friendly Styles for Letters and ID Cards ── */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  .gem-print-target, .gem-print-target * {
+    visibility: visible;
+  }
+  .gem-print-target {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+  }
+  .gem-no-print {
+    display: none !important;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   Employee 360 Profile & Letterhead Styling
+   ═══════════════════════════════════════════════════════════════ */
+
+.gem-modal-card-lg {
+  max-width: 1000px;
+  width: 95%;
+}
+
+.gem-360-header {
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+  padding: 1.25rem 1.5rem;
+  background: linear-gradient(135deg, #f8fafc 0%, #edf2f7 100%);
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.gem-360-avatar {
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  background: #2563eb;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.6rem;
+  font-weight: 700;
+  box-shadow: 0 4px 6px -1px rgba(37, 99, 235, 0.2);
+  flex-shrink: 0;
+}
+
+.gem-360-meta {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.gem-360-name-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.gem-360-name-row h2 {
+  font-size: 1.35rem;
+  font-weight: 800;
+  color: #0f172a;
+  margin: 0;
+}
+
+.gem-360-sub {
+  font-size: 0.85rem;
+  color: #64748b;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.gem-360-tabs {
+  display: flex;
+  gap: 0.3rem;
+  padding: 0.5rem 1rem;
+  background: #f1f5f9;
+  border-bottom: 1px solid #e2e8f0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.gem-360-tab-btn {
+  padding: 0.45rem 0.8rem;
+  border-radius: 6px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #64748b;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+
+.gem-360-tab-btn:hover {
+  background: #e2e8f0;
+  color: #0f172a;
+}
+
+.gem-360-tab-btn.active {
+  background: #2563eb;
+  color: #ffffff;
+}
+
+.gem-details-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 1rem;
+  padding: 0.5rem 0;
+}
+
+.gem-detail-box {
+  background: #f8fafc;
+  padding: 0.75rem 1rem;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.gem-detail-lbl {
+  font-size: 0.72rem;
+  color: #64748b;
+  text-transform: uppercase;
+  font-weight: 600;
+}
+
+.gem-detail-val {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: #0f172a;
+  word-break: break-word;
+}
+
+/* ── Formal Corporate Letterhead ── */
+.gem-letter-paper {
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 3rem 3.5rem;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
+  font-family: 'Times New Roman', Times, serif;
+  color: #1e293b;
+  line-height: 1.65;
+  position: relative;
+  max-width: 800px;
+  margin: 0 auto;
+}
+
+.gem-letterhead-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 2px solid #2563eb;
+  padding-bottom: 1.25rem;
+  margin-bottom: 2rem;
+}
+
+.gem-letterhead-logo h2 {
+  font-family: inherit;
+  font-size: 1.6rem;
+  font-weight: 800;
+  color: #1e3a8a;
+  margin: 0;
+  letter-spacing: 0.03em;
+}
+
+.gem-letterhead-logo p {
+  font-size: 0.8rem;
+  color: #64748b;
+  margin: 0.2rem 0 0 0;
+}
+
+.gem-letterhead-company-info {
+  text-align: right;
+  font-size: 0.75rem;
+  color: #64748b;
+  line-height: 1.4;
+}
+
+.gem-letter-meta {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 1.5rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.gem-letter-title {
+  text-align: center;
+  font-size: 1.25rem;
+  font-weight: 800;
+  text-decoration: underline;
+  margin: 2rem 0 1.5rem;
+  color: #0f172a;
+  letter-spacing: 0.04em;
+}
+
+.gem-letter-body {
+  font-size: 0.95rem;
+  color: #1e293b;
+  text-align: justify;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.gem-letter-signoff {
+  margin-top: 3.5rem;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+}
+
+.gem-letter-sign-box {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.88rem;
+}
+
+/* ── Activity Stream / Timeline ── */
+.gem-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  position: relative;
+  padding-left: 1.75rem;
+}
+
+.gem-timeline::before {
+  content: '';
+  position: absolute;
+  left: 7px;
+  top: 6px;
+  bottom: 6px;
+  width: 2px;
+  background: #e2e8f0;
+}
+
+.gem-timeline-item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.gem-timeline-dot {
+  position: absolute;
+  left: -1.75rem;
+  top: 4px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #2563eb;
+  border: 3px solid #eff6ff;
+}
+
+.gem-timeline-time {
+  font-size: 0.72rem;
+  color: #94a3b8;
+  font-weight: 500;
+}
+
+.gem-timeline-text {
+  font-size: 0.84rem;
+  color: #1e293b;
+  font-weight: 500;
+}
+
+.gem-timeline-sub {
+  font-size: 0.76rem;
+  color: #64748b;
+}
+
+/* ── Overview Layout Grids ── */
+.gem-overview-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.25rem;
+  margin-top: 1.25rem;
+}
+
+@media (max-width: 900px) {
+  .gem-overview-row {
+    grid-template-columns: 1fr;
+  }
+}
+
+.gem-progress-track {
+  width: 100%;
+  height: 8px;
+  background: #e2e8f0;
+  border-radius: 4px;
+  overflow: hidden;
+  margin-top: 0.4rem;
+}
+
+.gem-progress-fill {
+  height: 100%;
+  background: #2563eb;
+  border-radius: 4px;
+  transition: width 0.3s ease;
+}
+
+.gem-empty-state {
+  text-align: center;
+  padding: 3rem 1.5rem;
+  color: #64748b;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.gem-empty-icon {
+  font-size: 2.5rem;
+  opacity: 0.6;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   Enhanced Corporate ID Card Management & Clickable ID Styles
+   ═══════════════════════════════════════════════════════════════ */
+
+/* ── Non-clickable Employee ID Plain Text Badge ── */
+.gem-id-badge {
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-family: monospace;
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 0.25rem 0.55rem;
+  border-radius: 6px;
+  border: 1px solid #bfdbfe;
+  cursor: default;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  text-decoration: none;
+  user-select: text;
+}
+
+/* ── Clickable Employee ID Badge ── */
+.gem-clickable-id {
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-family: monospace;
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 0.25rem 0.55rem;
+  border-radius: 6px;
+  border: 1px solid #bfdbfe;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  transition: all 0.15s ease;
+  text-decoration: none;
+}
+
+.gem-clickable-id:hover {
+  background: #2563eb;
+  color: #ffffff;
+  border-color: #1d4ed8;
+  transform: translateY(-1px);
+  box-shadow: 0 2px 4px rgba(37, 99, 235, 0.25);
+}
+
+/* ── ID Card Color Themes ── */
+.gem-idcard-theme-classic .gem-idcard-header {
+  background: linear-gradient(135deg, #1e3a8a 0%, #2563eb 100%);
+}
+
+.gem-idcard-theme-dark .gem-idcard-header {
+  background: linear-gradient(135deg, #0f172a 0%, #334155 100%);
+}
+
+.gem-idcard-theme-emerald .gem-idcard-header {
+  background: linear-gradient(135deg, #064e3b 0%, #059669 100%);
+}
+
+/* ── Status Badges for Cards ── */
+.gem-badge-card-active { background: #dcfce7; color: #15803d; border: 1px solid #bbf7d0; }
+.gem-badge-card-pending { background: #fef3c7; color: #b45309; border: 1px solid #fde68a; }
+.gem-badge-card-reissued { background: #f3e8ff; color: #7e22ce; border: 1px solid #e9d5ff; }
+.gem-badge-card-deactivated { background: #f1f5f9; color: #64748b; border: 1px solid #e2e8f0; }
+.gem-badge-card-expired { background: #fee2e2; color: #b91c1c; border: 1px solid #fecaca; }
+
+/* ── Card Management Toolbar & Sub-views ── */
+.gem-idcard-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.85rem;
+  margin-bottom: 1.25rem;
+}
+
+.gem-idcard-actions-cell {
+  display: flex;
+  gap: 0.3rem;
+  justify-content: center;
+  flex-wrap: nowrap;
+}
+
+/* ── Card Audit History List ── */
+.gem-card-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  max-height: 400px;
+  overflow-y: auto;
+  padding: 0.5rem 0;
+}
+
+.gem-card-history-item {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 0.75rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.gem-card-history-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.8rem;
+}
+
+.gem-card-history-title {
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.gem-card-history-time {
+  color: #94a3b8;
+  font-size: 0.72rem;
+}
+
+.gem-card-history-body {
+  font-size: 0.78rem;
+  color: #475569;
+}
+
+/* ── Dedicated Print Formatting ── */
+@media print {
+  html, body {
+    background: #ffffff !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .superadmin-sidebar,
+  .superadmin-topbar,
+  .admin-sidebar,
+  .admin-topbar,
+  .gem-header,
+  .gem-tabs-bar,
+  .gem-kpi-grid,
+  .gem-filter-bar,
+  .gem-pane-header,
+  .gem-no-print,
+  button {
+    display: none !important;
+  }
+
+  .gem-container {
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  .gem-pane {
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+  }
+
+  .gem-idcard-print-area,
+  .gem-idcard-print-area * {
+    visibility: visible !important;
+  }
+
+  .gem-idcard-wrap {
+    padding: 10mm 0 !important;
+    gap: 15mm !important;
+    display: flex !important;
+    flex-direction: row !important;
+    justify-content: center !important;
+  }
+
+  .gem-idcard-box {
+    box-shadow: none !important;
+    border: 1px solid #334155 !important;
+    page-break-inside: avoid !important;
+  }
+}
+
+/* ── Refresh Spinner & Direct File Explorer Dropzone ── */
+@keyframes gemSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.gem-spin {
+  animation: gemSpin 0.85s linear infinite;
+}
+
+.gem-btn-secondary:disabled,
+.gem-btn-primary:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.gem-file-dropzone {
+  border: 2px dashed #cbd5e1;
+  border-radius: 10px;
+  background: #f8fafc;
+  padding: 1.25rem 1rem;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.gem-file-dropzone:hover,
+.gem-file-dropzone.drag-active {
+  border-color: #2563eb;
+  background: #eff6ff;
+}
+
+.gem-file-dropzone.has-file {
+  border-style: solid;
+  border-color: #93c5fd;
+  background: #f8fafc;
+  padding: 0.85rem 1rem;
+}
+
+.gem-file-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 0.35rem;
+}
+
+.gem-file-placeholder strong {
+  font-size: 0.85rem;
+  color: #1e293b;
+}
+
+.gem-file-placeholder span {
+  font-size: 0.74rem;
+  color: #64748b;
+}
+
+.gem-file-selected {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.gem-file-selected-meta {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-width: 0;
+}
+
+.gem-file-icon {
+  font-size: 1.5rem;
+  line-height: 1;
+}
+
+.gem-file-selected-meta > div {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.gem-file-selected-meta strong {
+  font-size: 0.84rem;
+  color: #0f172a;
+  word-break: break-all;
+}
+
+.gem-file-selected-meta span {
+  font-size: 0.72rem;
+  color: #64748b;
+}

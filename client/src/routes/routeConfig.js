@@ -46,8 +46,10 @@ import SuperAdminSettings from '../pages/dashboard/SuperAdminDashboard/Settings/
 import SuperAdminDashboard from '../pages/dashboard/SuperAdminDashboard/SuperAdminDashboard';
 import SuperAdminSystemSettings from '../pages/dashboard/SuperAdminDashboard/SystemSettings/SystemSettings';
 import SuperAdminUsers from '../pages/dashboard/SuperAdminDashboard/Users/Users';
+import GlobalEmployeeManagement from '../pages/dashboard/GlobalEmployeeManagement/GlobalEmployeeManagement';
 import SuperAdminCalendar from '../pages/dashboard/SuperAdminDashboard/Calendar/Calendar';
 import SuperAdminAttendance from '../pages/dashboard/SuperAdminDashboard/Attendance/Attendance';
+import SuperAdminLeaveRequests from '../pages/dashboard/SuperAdminDashboard/LeaveRequests/LeaveRequests';
 import UserDashboard from '../pages/dashboard/UserDashboard/UserDashboard';
 import Attendance from '../pages/dashboard/UserDashboard/users/Attendance/AttendancePage';
 import Clients from '../pages/dashboard/UserDashboard/users/Clients/Clients';
@@ -62,6 +64,8 @@ import Profile from '../pages/dashboard/UserDashboard/users/Profile/Profile';
 import Projects from '../pages/dashboard/UserDashboard/users/Projects/Projects';
 import Settings from '../pages/dashboard/UserDashboard/users/Settings/Settings';
 import Tasks from '../pages/dashboard/UserDashboard/users/Tasks/Tasks';
+import Targets from '../pages/dashboard/UserDashboard/users/Targets/Targets';
+import PricingMatrix from '../pages/dashboard/UserDashboard/users/PricingMatrix/PricingMatrix';
 import Inbox from '../pages/dashboard/Chat/Inbox';
 import ProtectedRoute from './ProtectedRoute';
 import { getDashboardRoute } from '../utils/dashboardUtils';
@@ -84,6 +88,7 @@ import DigitalMarketingDashboard from '../pages/dashboard/UserDashboard/departme
 import VideoEditorDashboard from '../pages/dashboard/UserDashboard/departments/VideoEditorDashboard';
 import BusinessDevelopmentDashboard from '../pages/dashboard/UserDashboard/departments/BusinessDevelopmentDashboard';
 import FinanceDashboard from '../pages/dashboard/UserDashboard/departments/FinanceDashboard';
+import ITDashboard from '../pages/dashboard/UserDashboard/departments/ITDashboard';
 
 const RootRedirect = () => {
   const { isAuthenticated, user, loading } = useContext(AppContext);
@@ -127,8 +132,17 @@ const Unauthorized = () => React.createElement(
   React.createElement('p', null, "You don't have permission to access this page.")
 );
 
-const withProtected = (Component, requiredRoles = ['employee'], permission = null) =>
-  () => React.createElement(ProtectedRoute, { requiredRoles, permission }, React.createElement(Component));
+const DEPT_GROUPS = {
+  HR: ['HR', 'HUMAN RESOURCES', 'HUMAN RESOURCE', 'HR DEPARTMENT', 'HR & ADMIN', 'PEOPLE & HR'],
+  FINANCE: ['FINANCE', 'FINANCE DEPARTMENT', 'FINANCE & ACCOUNTS', 'ACCOUNTS & FINANCE'],
+  BD: ['BUSINESS DEVELOPMENT', 'BD', 'SALES', 'BUSINESS', 'SALES & BD', 'BD DEPARTMENT'],
+  IT: ['IT', 'TECH', 'INFORMATION TECHNOLOGY', 'IT DEPARTMENT', 'TECH DEPARTMENT'],
+  DIGITAL_MARKETING: ['DIGITAL MARKETING'],
+  VIDEO_EDITOR: ['VIDEO EDITOR'],
+};
+
+const withProtected = (Component, requiredRoles = ['employee'], permission = null, allowedDepartments = null) =>
+  () => React.createElement(ProtectedRoute, { requiredRoles, permission, allowedDepartments }, React.createElement(Component));
 
 const withUserSplash = (Component) => () => React.createElement(UserSplash, null, React.createElement(Component));
 
@@ -143,11 +157,13 @@ const routeConfig = [
   { path: '/admin/register', component: AdminRegister, layout: BlankLayout },
   { path: '/super-admin/login', component: SuperAdminLogin, layout: BlankLayout },
   { path: '/unauthorized', component: Unauthorized, layout: BlankLayout },
-  { path: '/dashboard/hr', component: withProtected(HRDashboard, ['employee', 'user', 'admin', 'super_admin']), layout: BlankLayout },
-  { path: '/dashboard/finance', component: withProtected(FinanceDashboard, ['employee', 'user']), layout: BlankLayout },
-  { path: '/dashboard/business-development', component: withProtected(BusinessDevelopmentDashboard, ['employee', 'user']), layout: BlankLayout },
-  { path: '/dashboard/digital-marketing', component: withProtected(DigitalMarketingDashboard, ['employee', 'user']), layout: BlankLayout },
-  { path: '/dashboard/video-editor', component: withProtected(VideoEditorDashboard, ['employee', 'user']), layout: BlankLayout },
+  { path: '/dashboard/hr', component: withProtected(HRDashboard, ['employee', 'user', 'admin', 'super_admin'], null, DEPT_GROUPS.HR), layout: BlankLayout },
+  { path: '/dashboard/finance', component: withProtected(FinanceDashboard, ['employee', 'user', 'admin', 'super_admin'], null, DEPT_GROUPS.FINANCE), layout: BlankLayout },
+  { path: '/dashboard/business-development', component: withProtected(BusinessDevelopmentDashboard, ['employee', 'user', 'admin', 'super_admin'], null, DEPT_GROUPS.BD), layout: BlankLayout },
+  { path: '/dashboard/it', component: withProtected(ITDashboard, ['employee', 'user', 'admin', 'super_admin'], null, DEPT_GROUPS.IT), layout: BlankLayout },
+  { path: '/it', component: () => React.createElement(Navigate, { to: '/dashboard/it', replace: true }), layout: BlankLayout },
+  { path: '/dashboard/digital-marketing', component: withProtected(DigitalMarketingDashboard, ['employee', 'user', 'admin', 'super_admin'], null, DEPT_GROUPS.DIGITAL_MARKETING), layout: BlankLayout },
+  { path: '/dashboard/video-editor', component: withProtected(VideoEditorDashboard, ['employee', 'user', 'admin', 'super_admin'], null, DEPT_GROUPS.VIDEO_EDITOR), layout: BlankLayout },
   { path: '/dashboard/sales', component: () => React.createElement(Navigate, { to: '/dashboard/business-development', replace: true }), layout: BlankLayout },
   { path: '/dashboard', component: withProtected(UserDashboard, ['employee', 'user']), layout: BlankLayout },
   { path: '/dashboard/user', component: withProtected(UserDashboard, ['employee', 'user']), layout: BlankLayout },
@@ -157,53 +173,58 @@ const routeConfig = [
   { path: '/dashboard/super-admin', component: withProtected(SuperAdminDashboard, ['super_admin']), layout: BlankLayout },
   { path: '/user', component: withProtected(UserDashboard, ['employee', 'user']), layout: BlankLayout },
   { path: '/UserDashboard', component: withProtected(UserDashboard, ['employee', 'user']), layout: BlankLayout },
-  { path: '/user/profile', component: withProtected(Profile, ['employee']), layout: BlankLayout },
-  { path: '/user/profile/edit', component: withProtected(Profile, ['employee']), layout: BlankLayout },
-  { path: '/user/tasks', component: withProtected(Tasks, ['employee'], { module: 'projects', resource: 'tasks', action: 'view' }), layout: BlankLayout },
-  { path: '/user/tasks/new', component: withProtected(Tasks, ['employee']), layout: BlankLayout },
-  { path: '/user/tasks/:id/edit', component: withProtected(Tasks, ['employee']), layout: BlankLayout },
-  { path: '/user/tasks/:id', component: withProtected(Tasks, ['employee']), layout: BlankLayout },
-  { path: '/user/projects', component: withProtected(Projects, ['employee'], { module: 'projects', resource: 'projects', action: 'view' }), layout: BlankLayout },
-  { path: '/user/projects/new', component: withProtected(Projects, ['employee']), layout: BlankLayout },
-  { path: '/user/projects/:id/edit', component: withProtected(Projects, ['employee']), layout: BlankLayout },
-  { path: '/user/projects/:id', component: withProtected(Projects, ['employee']), layout: BlankLayout },
-  { path: '/user/leads', component: withProtected(Leads, ['employee'], { module: 'crm', resource: 'leads', action: 'view' }), layout: BlankLayout },
-  { path: '/user/leads/new', component: withProtected(Leads, ['employee']), layout: BlankLayout },
-  { path: '/user/leads/:id/edit', component: withProtected(Leads, ['employee']), layout: BlankLayout },
-  { path: '/user/leads/:id', component: withProtected(Leads, ['employee']), layout: BlankLayout },
-  { path: '/user/clients', component: withProtected(Clients, ['employee'], { module: 'crm', resource: 'clients', action: 'view' }), layout: BlankLayout },
-  { path: '/user/clients/new', component: withProtected(Clients, ['employee']), layout: BlankLayout },
-  { path: '/user/clients/:id/edit', component: withProtected(Clients, ['employee']), layout: BlankLayout },
-  { path: '/user/clients/:id', component: withProtected(Clients, ['employee']), layout: BlankLayout },
+  { path: '/user/profile', component: withProtected(Profile, ['employee', 'user']), layout: BlankLayout },
+  { path: '/user/profile/edit', component: withProtected(Profile, ['employee', 'user']), layout: BlankLayout },
+  { path: '/user/tasks', component: withProtected(Tasks, ['employee', 'user'], { module: 'projects', resource: 'tasks', action: 'view' }), layout: BlankLayout },
+  { path: '/user/tasks/new', component: withProtected(Tasks, ['employee', 'user']), layout: BlankLayout },
+  { path: '/user/tasks/:id/edit', component: withProtected(Tasks, ['employee', 'user']), layout: BlankLayout },
+  { path: '/user/tasks/:id', component: withProtected(Tasks, ['employee', 'user']), layout: BlankLayout },
+  { path: '/user/projects', component: withProtected(Projects, ['employee', 'user'], { module: 'projects', resource: 'projects', action: 'view' }), layout: BlankLayout },
+  { path: '/user/projects/new', component: withProtected(Projects, ['employee', 'user']), layout: BlankLayout },
+  { path: '/user/projects/:id/edit', component: withProtected(Projects, ['employee', 'user']), layout: BlankLayout },
+  { path: '/user/projects/:id', component: withProtected(Projects, ['employee', 'user']), layout: BlankLayout },
+  { path: '/user/targets', component: withProtected(Targets, ['employee', 'user', 'admin', 'super_admin'], null, DEPT_GROUPS.BD), layout: BlankLayout },
+  { path: '/user/targets/new', component: withProtected(Targets, ['employee', 'user', 'admin', 'super_admin'], null, DEPT_GROUPS.BD), layout: BlankLayout },
+  { path: '/user/targets/:id', component: withProtected(Targets, ['employee', 'user', 'admin', 'super_admin'], null, DEPT_GROUPS.BD), layout: BlankLayout },
+  { path: '/user/pricing', component: withProtected(PricingMatrix, ['employee', 'user', 'admin', 'super_admin'], null, DEPT_GROUPS.BD), layout: BlankLayout },
+  { path: '/user/leads', component: withProtected(Leads, ['employee', 'user', 'admin', 'super_admin'], { module: 'crm', resource: 'leads', action: 'view' }, DEPT_GROUPS.BD), layout: BlankLayout },
+  { path: '/user/leads/new', component: withProtected(Leads, ['employee', 'user', 'admin', 'super_admin'], { module: 'crm', resource: 'leads', action: 'view' }, DEPT_GROUPS.BD), layout: BlankLayout },
+  { path: '/user/leads/:id/edit', component: withProtected(Leads, ['employee', 'user', 'admin', 'super_admin'], { module: 'crm', resource: 'leads', action: 'view' }, DEPT_GROUPS.BD), layout: BlankLayout },
+  { path: '/user/leads/:id', component: withProtected(Leads, ['employee', 'user', 'admin', 'super_admin'], { module: 'crm', resource: 'leads', action: 'view' }, DEPT_GROUPS.BD), layout: BlankLayout },
+  { path: '/user/clients', component: withProtected(Clients, ['employee', 'user', 'admin', 'super_admin'], { module: 'crm', resource: 'clients', action: 'view' }, DEPT_GROUPS.BD), layout: BlankLayout },
+  { path: '/user/clients/new', component: withProtected(Clients, ['employee', 'user', 'admin', 'super_admin'], { module: 'crm', resource: 'clients', action: 'view' }, DEPT_GROUPS.BD), layout: BlankLayout },
+  { path: '/user/clients/:id/edit', component: withProtected(Clients, ['employee', 'user', 'admin', 'super_admin'], { module: 'crm', resource: 'clients', action: 'view' }, DEPT_GROUPS.BD), layout: BlankLayout },
+  { path: '/user/clients/:id', component: withProtected(Clients, ['employee', 'user', 'admin', 'super_admin'], { module: 'crm', resource: 'clients', action: 'view' }, DEPT_GROUPS.BD), layout: BlankLayout },
   { path: '/user/calendar', component: withProtected(Calendar, ['employee', 'user'], { module: 'communications', resource: 'calendar', action: 'view' }), layout: BlankLayout },
-  { path: '/user/attendance', component: withProtected(Attendance, ['employee'], { module: 'hrms', resource: 'attendance', action: 'view' }), layout: BlankLayout },
-  { path: '/user/attendance/:id', component: withProtected(Attendance, ['employee']), layout: BlankLayout },
-  { path: '/user/leave-requests', component: withProtected(LeaveRequests, ['employee'], { module: 'hrms', resource: 'leave_requests', action: 'view' }), layout: BlankLayout },
-  { path: '/user/leave-requests/new', component: withProtected(LeaveRequests, ['employee']), layout: BlankLayout },
-  { path: '/user/leave-requests/:id', component: withProtected(LeaveRequests, ['employee']), layout: BlankLayout },
-  { path: '/user/payroll', component: withProtected(Payroll, ['employee'], { module: 'finance', resource: 'payroll', action: 'view' }), layout: BlankLayout },
-  { path: '/user/payroll/:id', component: withProtected(Payroll, ['employee'], { module: 'finance', resource: 'payroll', action: 'view' }), layout: BlankLayout },
-  { path: '/user/invoices', component: withProtected(Invoices, ['employee']), layout: BlankLayout },
-  { path: '/user/invoices/:id', component: withProtected(Invoices, ['employee']), layout: BlankLayout },
-  { path: '/user/documents', component: withProtected(Documents, ['employee'], { module: 'documents', resource: 'documents', action: 'view' }), layout: BlankLayout },
-  { path: '/user/documents/upload', component: withProtected(Documents, ['employee']), layout: BlankLayout },
-  { path: '/user/documents/:id', component: withProtected(Documents, ['employee']), layout: BlankLayout },
-  { path: '/user/notifications', component: withProtected(Notifications, ['employee'], { module: 'communications', resource: 'notifications', action: 'view' }), layout: BlankLayout },
-  { path: '/user/notifications/:id', component: withProtected(Notifications, ['employee']), layout: BlankLayout },
-  { path: '/user/employees', component: withProtected(HREmployees, ['employee', 'user', 'admin']), layout: BlankLayout },
-  { path: '/user/departments', component: withProtected(HRDepartments, ['employee', 'user', 'admin']), layout: BlankLayout },
-  { path: '/user/task-allocation', component: withProtected(HRTaskAllocation, ['employee', 'user', 'admin']), layout: BlankLayout },
-  { path: '/user/project-allocation', component: withProtected(HRProjectAllocation, ['employee', 'user', 'admin']), layout: BlankLayout },
+  { path: '/user/attendance', component: withProtected(Attendance, ['employee', 'user'], { module: 'hrms', resource: 'attendance', action: 'view' }), layout: BlankLayout },
+  { path: '/user/attendance/:id', component: withProtected(Attendance, ['employee', 'user']), layout: BlankLayout },
+  { path: '/user/leave-requests', component: withProtected(LeaveRequests, ['employee', 'user'], { module: 'hrms', resource: 'leave_requests', action: 'view' }), layout: BlankLayout },
+  { path: '/user/leave-requests/new', component: withProtected(LeaveRequests, ['employee', 'user']), layout: BlankLayout },
+  { path: '/user/leave-requests/:id', component: withProtected(LeaveRequests, ['employee', 'user']), layout: BlankLayout },
+  { path: '/user/payroll', component: withProtected(Payroll, ['employee', 'user'], { module: 'finance', resource: 'payroll', action: 'view' }), layout: BlankLayout },
+  { path: '/user/payroll/:id', component: withProtected(Payroll, ['employee', 'user'], { module: 'finance', resource: 'payroll', action: 'view' }), layout: BlankLayout },
+  { path: '/user/invoices', component: withProtected(Invoices, ['employee', 'user', 'admin', 'super_admin'], { module: 'finance', resource: 'invoices', action: 'view' }), layout: BlankLayout },
+  { path: '/user/invoices/:id', component: withProtected(Invoices, ['employee', 'user', 'admin', 'super_admin'], { module: 'finance', resource: 'invoices', action: 'view' }), layout: BlankLayout },
+  { path: '/user/documents', component: withProtected(Documents, ['employee', 'user'], { module: 'documents', resource: 'documents', action: 'view' }), layout: BlankLayout },
+  { path: '/user/documents/upload', component: withProtected(Documents, ['employee', 'user']), layout: BlankLayout },
+  { path: '/user/documents/:id', component: withProtected(Documents, ['employee', 'user']), layout: BlankLayout },
+  { path: '/user/notifications', component: withProtected(Notifications, ['employee', 'user'], { module: 'communications', resource: 'notifications', action: 'view' }), layout: BlankLayout },
+  { path: '/user/notifications/:id', component: withProtected(Notifications, ['employee', 'user']), layout: BlankLayout },
+  { path: '/user/employees', component: withProtected(HREmployees, ['employee', 'user', 'admin', 'super_admin'], null, DEPT_GROUPS.HR), layout: BlankLayout },
+  { path: '/user/departments', component: withProtected(HRDepartments, ['employee', 'user', 'admin', 'super_admin'], null, DEPT_GROUPS.HR), layout: BlankLayout },
+  { path: '/user/task-allocation', component: withProtected(HRTaskAllocation, ['employee', 'user', 'admin', 'super_admin'], null, DEPT_GROUPS.HR), layout: BlankLayout },
+  { path: '/user/project-allocation', component: withProtected(HRProjectAllocation, ['employee', 'user', 'admin', 'super_admin'], null, DEPT_GROUPS.HR), layout: BlankLayout },
   { path: '/user/performance', component: withProtected(Performance, ['employee', 'user', 'admin']), layout: BlankLayout },
-  { path: '/user/recruitment', component: withProtected(Recruitment, ['employee', 'user', 'admin']), layout: BlankLayout },
+  { path: '/user/recruitment', component: withProtected(Recruitment, ['employee', 'user', 'admin', 'super_admin'], null, DEPT_GROUPS.HR), layout: BlankLayout },
   { path: '/user/resignation-exit', component: withProtected(ResignationExit, ['employee', 'user', 'admin', 'super_admin']), layout: BlankLayout },
   { path: '/user/resignation', component: withProtected(ResignationExit, ['employee', 'user', 'admin', 'super_admin']), layout: BlankLayout },
-  { path: '/user/full-and-final-settlement', component: withProtected(FullAndFinalSettlement, ['employee', 'user', 'admin']), layout: BlankLayout },
-  { path: '/user/training', component: withProtected(Training, ['employee', 'user', 'admin']), layout: BlankLayout },
-  { path: '/user/assets', component: withProtected(Assets, ['employee', 'user', 'admin']), layout: BlankLayout },
-  { path: '/user/reports', component: withProtected(HRReports, ['employee', 'user', 'admin']), layout: BlankLayout },
+  { path: '/user/full-and-final-settlement', component: withProtected(FullAndFinalSettlement, ['employee', 'user', 'admin', 'super_admin'], null, DEPT_GROUPS.HR), layout: BlankLayout },
+  { path: '/user/training', component: withProtected(Training, ['employee', 'user', 'admin', 'super_admin'], null, DEPT_GROUPS.HR), layout: BlankLayout },
+  { path: '/user/assets', component: withProtected(Assets, ['employee', 'user', 'admin', 'super_admin'], null, DEPT_GROUPS.HR), layout: BlankLayout },
+  { path: '/user/reports', component: withProtected(HRReports, ['employee', 'user', 'admin', 'super_admin'], null, DEPT_GROUPS.HR), layout: BlankLayout },
   { path: '/user/hr-support', component: withProtected(HRSupport, ['employee', 'user', 'admin', 'super_admin']), layout: BlankLayout },
-  { path: '/user/settings', component: withProtected(Settings, ['employee']), layout: BlankLayout },
+  { path: '/user/complaints', component: withProtected(HRSupport, ['employee', 'user', 'admin', 'super_admin']), layout: BlankLayout },
+  { path: '/user/settings', component: withProtected(Settings, ['employee', 'user']), layout: BlankLayout },
   { path: '/user/inbox', component: withProtected(Inbox, ['employee', 'user']), layout: BlankLayout },
   { path: '/admin', component: withProtected(AdminDashboard, ['admin']), layout: BlankLayout },
   { path: '/AdminDashboard', component: withProtected(AdminDashboard, ['admin']), layout: BlankLayout },
@@ -235,6 +256,7 @@ const routeConfig = [
   { path: '/super-admin/profile', component: withProtected(Profile, ['super_admin']), layout: BlankLayout },
   { path: '/super-admin/profile/edit', component: withProtected(Profile, ['super_admin']), layout: BlankLayout },
   { path: '/super-admin/users', component: withProtected(SuperAdminUsers, ['super_admin']), layout: BlankLayout },
+  { path: '/super-admin/employees', component: withProtected(GlobalEmployeeManagement, ['super_admin']), layout: BlankLayout },
   { path: '/super-admin/roles-permissions', component: withProtected(SuperAdminRolesPermissions, ['super_admin']), layout: BlankLayout },
   { path: '/super-admin/departments', component: withProtected(SuperAdminDepartments, ['super_admin']), layout: BlankLayout },
   { path: '/super-admin/modules', component: withProtected(SuperAdminModules, ['super_admin']), layout: BlankLayout },
@@ -246,6 +268,7 @@ const routeConfig = [
   { path: '/super-admin/invoices', component: withProtected(SuperAdminInvoices, ['super_admin']), layout: BlankLayout },
   { path: '/super-admin/calendar', component: withProtected(SuperAdminCalendar, ['super_admin']), layout: BlankLayout },
   { path: '/super-admin/attendance', component: withProtected(SuperAdminAttendance, ['super_admin']), layout: BlankLayout },
+  { path: '/super-admin/leave-requests', component: withProtected(SuperAdminLeaveRequests, ['super_admin']), layout: BlankLayout },
   { path: '/super-admin/reports', component: withProtected(SuperAdminReports, ['super_admin']), layout: BlankLayout },
   { path: '/super-admin/notifications', component: withProtected(SuperAdminNotifications, ['super_admin']), layout: BlankLayout },
   { path: '/super-admin/database-backup', component: withProtected(SuperAdminDatabaseBackup, ['super_admin']), layout: BlankLayout },

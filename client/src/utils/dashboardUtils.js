@@ -28,8 +28,10 @@ export const getDashboardRoute = (user) => {
         return '/dashboard/digital-marketing';
       case 'video editor':
         return '/dashboard/video-editor';
+      case 'it':
+      case 'information technology':
       case 'tech':
-        return '/user';
+        return '/dashboard/it';
       default:
         // Fallback for unassigned or missing department
         return '/user';

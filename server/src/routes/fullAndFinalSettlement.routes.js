@@ -1,14 +1,19 @@
 import { Router } from 'express';
 import { FullAndFinalSettlementController } from '../controllers/FullAndFinalSettlementController.js';
-import { authenticateToken } from '../middleware/auth.middleware.js';
+import { authenticateToken, effectiveDepartment, isFinanceDepartment, isHrDepartment } from '../middleware/auth.middleware.js';
 import { createForbiddenError, createUnauthorizedError } from '../utils/apiError.js';
 
 const router = Router();
 
 const authorizeSettlementAccess = (req, _res, next) => {
   if (!req.user) return next(createUnauthorizedError('Authentication required'));
-  const dept = String(req.user.department || req.user.jobDetails?.department || '').trim().toUpperCase();
-  if (['admin', 'super_admin'].includes(req.user.role) || ['HR', 'FINANCE'].includes(dept)) {
+  const dept = effectiveDepartment(req.user);
+  if (
+    ['admin', 'super_admin'].includes(req.user.role)
+    || isHrDepartment(dept)
+    || isFinanceDepartment(dept)
+    || String(req.user.rbacRoleKey || '').toLowerCase().includes('hr')
+  ) {
     return next();
   }
   return next(createForbiddenError('Access denied. HR, Finance, or Administrator access required.'));

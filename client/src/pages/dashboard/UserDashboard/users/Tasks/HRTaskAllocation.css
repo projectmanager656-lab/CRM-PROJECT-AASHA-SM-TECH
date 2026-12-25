@@ -1,9 +1,21 @@
 /* HR Task Management & Allocation Styles */
+@keyframes hrTaskFadeInUp {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 .hr-task-container {
   padding: 0.5rem 0.75rem 2.5rem;
   max-width: 1560px;
   margin: 0;
   font-family: inherit;
+  animation: hrTaskFadeInUp 0.35s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .hr-task-header {
@@ -31,65 +43,101 @@
   line-height: 1.3;
 }
 
-/* KPI Cards */
+/* KPI Cards (Compact SaaS Standard 104-120px) */
 .hr-task-kpi-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 1rem;
-  margin-bottom: 1.5rem;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.85rem;
+  margin-bottom: 1.25rem;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+@media (max-width: 1080px) {
+  .hr-task-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 580px) {
+  .hr-task-kpi-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .hr-task-kpi-card {
   background: #ffffff;
-  border-radius: 12px;
-  padding: 1.25rem;
+  border-radius: 10px;
+  padding: 0.85rem 1rem;
+  min-height: 104px;
+  max-height: 120px;
   border: 1px solid #e2e8f0;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04), 0 1px 2px -1px rgba(15, 23, 42, 0.02);
   display: flex;
   align-items: center;
-  gap: 1rem;
-  transition: all 0.2s ease;
+  gap: 0.85rem;
+  transition: all 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+  box-sizing: border-box;
 }
 
 .hr-task-kpi-card:hover {
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.06);
+  transform: translateY(-2px);
+  box-shadow: 0 8px 18px -4px rgba(15, 23, 42, 0.08), 0 2px 6px -1px rgba(15, 23, 42, 0.03);
   border-color: #cbd5e1;
 }
 
 .hr-task-kpi-icon {
-  width: 48px;
-  height: 48px;
-  border-radius: 12px;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  transition: transform 0.2s ease;
+}
+
+.hr-task-kpi-card:hover .hr-task-kpi-icon svg {
+  transform: scale(1.1);
+  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .hr-task-kpi-icon svg {
-  width: 24px;
-  height: 24px;
+  width: 18px;
+  height: 18px;
 }
 
 .hr-task-kpi-info {
   display: flex;
   flex-direction: column;
+  min-width: 0;
+  flex: 1;
 }
 
 .hr-task-kpi-label {
-  font-size: 0.775rem;
+  font-size: 0.72rem;
   text-transform: uppercase;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.045em;
   color: #64748b;
-  font-weight: 600;
-  margin-bottom: 0.2rem;
+  font-weight: 700;
+  margin-bottom: 0.15rem;
+  transition: color 0.15s ease;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hr-task-kpi-label:hover {
+  color: #0f172a;
 }
 
 .hr-task-kpi-val {
-  font-size: 1.625rem;
+  font-size: 1.35rem;
   font-weight: 700;
   color: #0f172a;
   line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
 }
 
 /* Toolbar & Filters */
@@ -382,9 +430,13 @@
 
 /* Actions */
 .hr-task-actions {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
+  display: inline-flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 0.45rem !important;
+  white-space: nowrap !important;
+  flex-wrap: nowrap !important;
 }
 
 .hr-task-action-btn {
@@ -395,6 +447,8 @@
   cursor: pointer;
   border: 1px solid transparent;
   transition: all 0.15s;
+  flex: 0 0 auto !important;
+  white-space: nowrap !important;
 }
 
 .hr-task-action-btn.view {

@@ -5,8 +5,9 @@ import Candidate from '../models/Candidate.js';
 import { createForbiddenError, createNotFoundError, createValidationError } from '../utils/apiError.js';
 import { createdResponse, successResponse } from '../utils/apiResponse.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { effectiveDepartment, isHrDepartment } from '../middleware/auth.middleware.js';
 
-const isAuthorized = (user) => ['admin', 'super_admin'].includes(user?.role) || user?.department === 'HR';
+const isAuthorized = (user) => ['admin', 'super_admin'].includes(user?.role) || isHrDepartment(effectiveDepartment(user));
 
 const id = (value, field) => {
   if (!mongoose.Types.ObjectId.isValid(value)) throw createValidationError(`Invalid ${field}`);
@@ -97,7 +98,8 @@ export const CalendarController = {
   }),
 
   get: asyncHandler(async (req, res) => {
-    const event = await populate(CalendarEvent.findById(req.params.id));
+    const allowed = await findAllowed(req.params.id, req.user);
+    const event = await populate(CalendarEvent.findById(allowed._id));
     if (!event) throw createNotFoundError('Calendar event not found');
     res.json(successResponse(event, 'Calendar event retrieved'));
   }),

@@ -2,6 +2,25 @@
    ATTENDANCE MANAGEMENT — REFINED ENTERPRISE UI STYLES
    ========================================================================== */
 
+@keyframes attFadeInUp {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.att-management-page {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  animation: attFadeInUp 0.35s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
 /* Top Page Header */
 .att-page-header {
   display: flex;
@@ -259,15 +278,15 @@
    ========================================================================== */
 .att-filter-bar {
   display: flex !important;
-  gap: 0.75rem !important;
+  gap: 0.65rem !important;
   align-items: center !important;
-  flex-wrap: nowrap !important;
+  flex-wrap: wrap !important;
   width: 100% !important;
   margin-bottom: 1.25rem !important;
-  padding: 0.65rem 0.85rem !important;
+  padding: 0.75rem 0.9rem !important;
   background: #ffffff !important;
   border: 1px solid #e2e8f0 !important;
-  border-radius: 8px !important;
+  border-radius: 10px !important;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.02) !important;
   box-sizing: border-box !important;
 }
@@ -279,11 +298,11 @@
 .att-date-input {
   height: 38px !important;
   box-sizing: border-box !important;
-  font-size: 0.875rem;
+  font-size: 0.84rem;
   vertical-align: middle;
   padding: 0 0.75rem;
   border: 1px solid #cbd5e1;
-  border-radius: 6px;
+  border-radius: 7px;
   outline: none;
   background-color: #ffffff;
   color: #1e293b;
@@ -298,26 +317,26 @@
   box-shadow: 0 0 0 2px rgba(234, 88, 12, 0.15);
 }
 
-/* Search input takes the flexible remaining width */
+/* Search input takes flexible remaining width cleanly */
 .att-search-input {
-  flex: 1 1 auto !important;
+  flex: 1 1 220px !important;
   width: auto !important;
-  min-width: 200px !important;
+  min-width: 180px !important;
   max-width: none !important;
 }
 
-/* Dropdowns & Date have sensible fixed/medium widths */
+/* Dropdowns & Date wrap naturally without cramping */
 .att-select-input {
-  flex: 0 0 160px !important;
-  width: 160px !important;
-  min-width: 140px !important;
+  flex: 0 1 155px !important;
+  width: auto !important;
+  min-width: 130px !important;
   cursor: pointer;
 }
 
 .att-date-input {
-  flex: 0 0 150px !important;
-  width: 150px !important;
-  min-width: 140px !important;
+  flex: 0 1 150px !important;
+  width: auto !important;
+  min-width: 135px !important;
 }
 
 @media (max-width: 768px) {
@@ -368,91 +387,54 @@
    ========================================================================== */
 .attendance-table {
   width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0;
   background: #ffffff;
   border: 1px solid #e2e8f0;
   border-radius: 10px;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.02);
-  overflow-x: auto;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
+  overflow-x: auto !important;
+  overflow-y: hidden !important;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent;
   box-sizing: border-box;
 }
 
 .attendance-table table {
   width: 100% !important;
+  min-width: 1080px !important;
   border-collapse: collapse;
-  table-layout: fixed;
+  table-layout: auto !important;
 }
 
-/* Employee Attendance Column Distribution (6 Columns - Total 100%) */
-.attendance-table table th:nth-child(1),
-.attendance-table table td:nth-child(1) {
-  width: 28%;
-}
-
-.attendance-table table th:nth-child(2),
-.attendance-table table td:nth-child(2) {
-  width: 15%;
-}
-
-.attendance-table table th:nth-child(3),
-.attendance-table table td:nth-child(3) {
-  width: 14%;
-}
-
-.attendance-table table th:nth-child(4),
-.attendance-table table td:nth-child(4) {
-  width: 14%;
-}
-
-.attendance-table table th:nth-child(5),
-.attendance-table table td:nth-child(5) {
-  width: 14%;
-}
-
-.attendance-table table th:nth-child(6),
-.attendance-table table td:nth-child(6),
 .attendance-table th.att-th-actions,
 .attendance-table td.att-td-actions {
-  width: 15%;
+  width: 1%;
+  white-space: nowrap !important;
   text-align: right !important;
-  padding-right: 1.25rem !important;
+  padding-right: 1rem !important;
 }
-
-/* Training Attendance Column Distribution (8 Columns - Total 100%) */
-.att-management-page .attendance-table table:has(th:nth-child(7)) th:nth-child(1),
-.att-management-page .attendance-table table:has(th:nth-child(7)) td:nth-child(1) { width: 22%; }
-.att-management-page .attendance-table table:has(th:nth-child(7)) th:nth-child(2),
-.att-management-page .attendance-table table:has(th:nth-child(7)) td:nth-child(2) { width: 16%; }
-.att-management-page .attendance-table table:has(th:nth-child(7)) th:nth-child(3),
-.att-management-page .attendance-table table:has(th:nth-child(7)) td:nth-child(3) { width: 13%; }
-.att-management-page .attendance-table table:has(th:nth-child(7)) th:nth-child(4),
-.att-management-page .attendance-table table:has(th:nth-child(7)) td:nth-child(4) { width: 11%; }
-.att-management-page .attendance-table table:has(th:nth-child(7)) th:nth-child(5),
-.att-management-page .attendance-table table:has(th:nth-child(7)) td:nth-child(5) { width: 10%; }
-.att-management-page .attendance-table table:has(th:nth-child(7)) th:nth-child(6),
-.att-management-page .attendance-table table:has(th:nth-child(7)) td:nth-child(6) { width: 10%; }
-.att-management-page .attendance-table table:has(th:nth-child(7)) th:nth-child(7),
-.att-management-page .attendance-table table:has(th:nth-child(7)) td:nth-child(7) { width: 9%; }
-.att-management-page .attendance-table table:has(th:nth-child(7)) th:nth-child(8),
-.att-management-page .attendance-table table:has(th:nth-child(7)) td:nth-child(8) { width: 9%; text-align: right !important; }
 
 .attendance-table th,
 .attendance-table td {
-  padding: 0.85rem 1rem !important;
+  padding: 0.78rem 0.9rem !important;
   border-bottom: 1px solid #f1f5f9;
   text-align: left;
   vertical-align: middle;
-  font-size: 0.85rem;
+  font-size: 0.84rem;
   box-sizing: border-box;
 }
 
 .attendance-table th {
   background: #f8fafc;
-  color: #64748b;
-  font-size: 0.725rem;
+  color: #475569;
+  font-size: 0.72rem;
   font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.04em;
   border-bottom: 1px solid #e2e8f0;
+  white-space: nowrap;
 }
 
 .attendance-table tbody tr {
@@ -468,48 +450,138 @@
   display: inline-flex !important;
   justify-content: flex-end !important;
   align-items: center !important;
-  gap: 0.5rem !important;
-  width: 100% !important;
+  gap: 0.45rem !important;
+  white-space: nowrap !important;
 }
 
-/* Buttons */
-.att-btn-sm {
-  padding: 0.3rem 0.65rem !important;
-  border-radius: 6px !important;
-  border: 1px solid #e2e8f0 !important;
+/* Primary & Standard Buttons */
+.att-btn {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 0.4rem !important;
+  padding: 0 1rem !important;
+  height: 38px !important;
+  border-radius: 8px !important;
+  border: 1px solid #cbd5e1 !important;
   background: #ffffff !important;
-  color: #334155 !important;
+  color: #0f172a !important;
+  font-size: 0.825rem !important;
+  font-weight: 600 !important;
   cursor: pointer !important;
-  font-size: 0.775rem !important;
-  font-weight: 500 !important;
-  transition: all 0.18s ease !important;
+  white-space: nowrap !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05) !important;
+  transition: all 0.16s ease !important;
+  box-sizing: border-box !important;
 }
 
-.att-btn-sm:hover {
+.att-btn:hover:not(:disabled) {
   background: #f1f5f9 !important;
-  border-color: #cbd5e1 !important;
+  border-color: #94a3b8 !important;
+  transform: translateY(-1px);
+}
+
+.att-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.att-btn.att-btn-primary {
+  background: #ea580c !important;
+  border-color: #ea580c !important;
+  color: #ffffff !important;
+  box-shadow: 0 2px 6px rgba(234, 88, 12, 0.24) !important;
+}
+
+.att-btn.att-btn-primary:hover:not(:disabled) {
+  background: #c2410c !important;
+  border-color: #c2410c !important;
+}
+
+.att-btn.att-btn-secondary {
+  background: #0f172a !important;
+  border-color: #0f172a !important;
+  color: #ffffff !important;
+}
+
+.att-btn.att-btn-secondary:hover:not(:disabled) {
+  background: #1e293b !important;
+  border-color: #1e293b !important;
+}
+
+/* Row / Inline Action Buttons */
+.att-btn-sm {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 0.3rem !important;
+  padding: 0.38rem 0.78rem !important;
+  height: 30px !important;
+  border-radius: 7px !important;
+  border: 1px solid #0f172a !important;
+  background: #0f172a !important;
+  color: #ffffff !important;
+  cursor: pointer !important;
+  font-size: 0.76rem !important;
+  font-weight: 600 !important;
+  white-space: nowrap !important;
+  line-height: 1 !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08) !important;
+  transition: all 0.16s ease !important;
+  box-sizing: border-box !important;
+}
+
+.att-btn-sm:hover:not(:disabled) {
+  background: #1e293b !important;
+  border-color: #1e293b !important;
+  transform: translateY(-1px);
+  box-shadow: 0 2px 5px rgba(15, 23, 42, 0.14) !important;
+}
+
+.att-btn-sm.att-btn-outline {
+  background: #ffffff !important;
   color: #0f172a !important;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05) !important;
+  border-color: #cbd5e1 !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04) !important;
+}
+
+.att-btn-sm.att-btn-outline:hover:not(:disabled) {
+  background: #f8fafc !important;
+  border-color: #0f172a !important;
+  color: #0f172a !important;
+}
+
+.att-btn-sm.att-btn-approve {
+  background: #16a34a !important;
+  border-color: #16a34a !important;
+  color: #ffffff !important;
+}
+
+.att-btn-sm.att-btn-approve:hover:not(:disabled) {
+  background: #15803d !important;
+  border-color: #15803d !important;
 }
 
 .att-btn-sm.att-btn-danger {
-  color: #dc2626 !important;
-  border-color: #fecaca !important;
-  background: #fef2f2 !important;
+  color: #ffffff !important;
+  border-color: #dc2626 !important;
+  background: #dc2626 !important;
 }
 
-.att-btn-sm.att-btn-danger:hover {
-  background: #fee2e2 !important;
-  border-color: #fca5a5 !important;
-  color: #b91c1c !important;
+.att-btn-sm.att-btn-danger:hover:not(:disabled) {
+  background: #b91c1c !important;
+  border-color: #b91c1c !important;
 }
 
 /* Status Pill Dropdowns */
 .att-status-select {
-  padding: 0.3rem 0.65rem;
+  padding: 0.34rem 1.75rem 0.34rem 0.75rem !important;
+  min-width: 118px !important;
+  width: auto !important;
+  white-space: nowrap !important;
   border-radius: 999px;
-  font-size: 0.725rem;
-  font-weight: 600;
+  font-size: 0.75rem;
+  font-weight: 700;
   border: 1px solid transparent;
   appearance: none;
   -webkit-appearance: none;
@@ -637,4 +709,258 @@
   color: #475569;
   font-size: 0.725rem;
   text-transform: uppercase;
+}
+
+/* ==========================================================================
+   6. UPGRADED COMPANY-WIDE ATTENDANCE SUITE STYLES
+   ========================================================================== */
+.att-kpi-grid.att-kpi-grid-8 {
+  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+}
+
+@media (max-width: 1100px) {
+  .att-kpi-grid.att-kpi-grid-8 {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}
+
+.att-kpi-card.slate { border-left: 4px solid #0f172a !important; }
+.att-kpi-card.slate .att-kpi-icon-wrap { color: #0f172a !important; }
+.att-kpi-card.indigo { border-left: 4px solid #4f46e5 !important; }
+.att-kpi-card.indigo .att-kpi-icon-wrap { color: #4f46e5 !important; }
+.att-kpi-card.orange { border-left: 4px solid #ea580c !important; }
+.att-kpi-card.orange .att-kpi-icon-wrap { color: #ea580c !important; }
+
+.att-alert-pill {
+  padding: 0.35rem 0.75rem;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  border: 1px solid #fed7aa;
+  background: #fff7ed;
+  color: #c2410c;
+  cursor: pointer;
+}
+
+.att-alert-pill.active {
+  background: #ea580c;
+  color: #ffffff;
+  border-color: #ea580c;
+}
+
+.att-alert-pill.ot {
+  border-color: #cbd5e1;
+  background: #f8fafc;
+  color: #0f172a;
+}
+
+.att-tabs-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-top: 1rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.att-tab-btn {
+  padding: 0.48rem 0.9rem;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  color: #334155;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  transition: all 0.15s ease;
+}
+
+.att-tab-btn:hover {
+  border-color: #ea580c;
+  color: #ea580c;
+}
+
+.att-tab-btn.active {
+  background: #0f172a;
+  color: #ffffff;
+  border-color: #0f172a;
+}
+
+.att-tab-count {
+  background: #ea580c;
+  color: #ffffff;
+  border-radius: 999px;
+  padding: 0.05rem 0.45rem;
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.att-dept-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 0.9rem;
+}
+
+.att-dept-chip {
+  padding: 0.35rem 0.75rem;
+  border-radius: 999px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  color: #334155;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.att-dept-chip.active {
+  background: #ea580c;
+  color: #ffffff;
+  border-color: #ea580c;
+}
+
+.att-panel-card {
+  padding: 1.25rem;
+}
+
+.att-subtab-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.att-badge-neutral {
+  display: inline-block;
+  padding: 0.15rem 0.5rem;
+  border-radius: 6px;
+  background: #f1f5f9;
+  color: #334155;
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.att-badge-orange {
+  display: inline-block;
+  padding: 0.1rem 0.45rem;
+  border-radius: 6px;
+  background: #fff7ed;
+  color: #c2410c;
+  border: 1px solid #fed7aa;
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+
+.att-badge-purple {
+  display: inline-block;
+  padding: 0.1rem 0.45rem;
+  border-radius: 6px;
+  background: #f5f3ff;
+  color: #6d28d9;
+  border: 1px solid #ddd6fe;
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+
+.att-badge-amber {
+  display: inline-block;
+  padding: 0.1rem 0.45rem;
+  border-radius: 6px;
+  background: #fffbeb;
+  color: #b45309;
+  border: 1px solid #fde68a;
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+
+.att-cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.att-cal-head {
+  text-align: center;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: #475569;
+  padding: 0.4rem 0;
+  text-transform: uppercase;
+}
+
+.att-cal-cell {
+  min-height: 86px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 0.45rem;
+  background: #ffffff;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  cursor: pointer;
+}
+
+.att-cal-cell:hover:not(.empty) {
+  border-color: #ea580c;
+}
+
+.att-cal-cell.empty {
+  background: #f8fafc;
+  cursor: default;
+}
+
+.att-cal-cell.holiday {
+  background: #fff7ed;
+  border-color: #fed7aa;
+}
+
+.att-cal-day {
+  font-weight: 700;
+  font-size: 0.85rem;
+  color: #0f172a;
+}
+
+.att-cal-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+
+.att-cal-pill {
+  font-size: 0.66rem;
+  font-weight: 700;
+  padding: 1px 4px;
+  border-radius: 4px;
+}
+
+.att-cal-pill.p { background: #ecfdf5; color: #047857; }
+.att-cal-pill.l { background: #fffbeb; color: #b45309; }
+.att-cal-pill.hd { background: #f1f5f9; color: #475569; }
+.att-cal-pill.a { background: #fef2f2; color: #b91c1c; }
+.att-cal-pill.lv { background: #eff6ff; color: #1d4ed8; }
+.att-cal-pill.hol { background: #ea580c; color: #ffffff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+
+.att-policy-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 1rem;
+}
+
+.att-status-select.approved { background: #ecfdf5; color: #047857; border-color: #a7f3d0; }
+.att-status-select.rejected { background: #fef2f2; color: #b91c1c; border-color: #fecaca; }
+.att-status-select.pending { background: #fffbeb; color: #b45309; border-color: #fde68a; }
+
+@media (max-width: 768px) {
+  .att-cal-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .att-cal-head {
+    display: none;
+  }
 }

@@ -1,5 +1,6 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useContext } from 'react';
 import apiClient from '../../../../../services/apiClient';
+import { AppContext } from '../../../../../context/AppContext';
 import UserLayout from '../components/UserLayout';
 import './Performance.css';
 import '../Employees/HREmployees.css';
@@ -20,10 +21,19 @@ const formatDate = (val) => {
   }
 };
 
-const OFFICIAL_DEPARTMENTS = ['HR', 'Finance', 'Business Development', 'Digital Marketing', 'Video Editor', 'Tech'];
+const OFFICIAL_DEPARTMENTS = ['HR', 'Finance', 'Business Development', 'Digital Marketing', 'Video Editor', 'Tech', 'IT'];
 const REVIEW_CYCLES = ['Q1 2026', 'Q2 2026', 'Q3 2026', 'Q4 2026', 'Annual 2026'];
 
 export default function Performance() {
+  const { user } = useContext(AppContext);
+  const isHrOrAdmin = useMemo(() => {
+    const role = String(user?.role || '').trim().toLowerCase();
+    if (['admin', 'super_admin'].includes(role)) return true;
+    const dept = String(user?.department || user?.jobDetails?.department || '').trim().toUpperCase();
+    return ['HR', 'HUMAN RESOURCES', 'HUMAN RESOURCE', 'HR DEPARTMENT', 'HR & ADMIN', 'PEOPLE & HR'].includes(dept) ||
+      String(user?.rbacRoleKey || '').trim().toLowerCase().includes('hr');
+  }, [user]);
+
   const [employees, setEmployees] = useState([]);
   const [reviews, setReviews] = useState([]);
   const [summary, setSummary] = useState({
@@ -40,7 +50,15 @@ export default function Performance() {
   const [success, setSuccess] = useState('');
 
   // Tabs
-  const [activeTab, setActiveTab] = useState('roster'); // 'roster' | 'reviews' | 'goals' | 'analytics'
+  const [activeTab, setActiveTab] = useState('reviews'); // 'roster' | 'reviews' | 'goals' | 'analytics'
+
+  useEffect(() => {
+    if (isHrOrAdmin) {
+      setActiveTab('roster');
+    } else {
+      setActiveTab('reviews');
+    }
+  }, [isHrOrAdmin]);
 
   // Search & Filters
   const [search, setSearch] = useState('');
@@ -90,7 +108,7 @@ export default function Performance() {
     setError('');
     try {
       const [empRes, revRes, sumRes] = await Promise.all([
-        apiClient.get('/users'),
+        isHrOrAdmin ? apiClient.get('/users') : Promise.resolve({ data: { data: user ? [user] : [] } }),
         apiClient.get('/performance').catch(() => ({ data: { data: [] } })),
         apiClient.get('/performance/summary').catch(() => ({ data: { data: null } })),
       ]);
@@ -351,23 +369,25 @@ export default function Performance() {
             <h2>Performance Management</h2>
             <p>Track employee performance, goals, reviews and development.</p>
           </div>
-          <div className="perf-header-actions">
-            <button type="button" className="perf-secondary-btn" onClick={() => handleOpenAddGoal()}>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ width: '16px', height: '16px' }}>
-                <circle cx="12" cy="12" r="10" />
-                <line x1="12" y1="8" x2="12" y2="16" />
-                <line x1="8" y1="12" x2="16" y2="12" />
-              </svg>
-              Add Goal
-            </button>
-            <button type="button" className="perf-primary-btn" onClick={() => handleOpenEvaluate()}>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ width: '16px', height: '16px' }}>
-                <polyline points="23 6 13.5 15.5 8.5 10.5 1 18" />
-                <polyline points="17 6 23 6 23 12" />
-              </svg>
-              Evaluate Employee
-            </button>
-          </div>
+          {isHrOrAdmin && (
+            <div className="perf-header-actions">
+              <button type="button" className="perf-secondary-btn" onClick={() => handleOpenAddGoal()}>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ width: '16px', height: '16px' }}>
+                  <circle cx="12" cy="12" r="10" />
+                  <line x1="12" y1="8" x2="12" y2="16" />
+                  <line x1="8" y1="12" x2="16" y2="12" />
+                </svg>
+                Add Goal
+              </button>
+              <button type="button" className="perf-primary-btn" onClick={() => handleOpenEvaluate()}>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ width: '16px', height: '16px' }}>
+                  <polyline points="23 6 13.5 15.5 8.5 10.5 1 18" />
+                  <polyline points="17 6 23 6 23 12" />
+                </svg>
+                Evaluate Employee
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Real-time KPI Summary Cards */}
@@ -411,13 +431,15 @@ export default function Performance() {
 
         {/* Navigation Tabs */}
         <div className="perf-nav-tabs">
-          <button
-            type="button"
-            className={`perf-tab-btn ${activeTab === 'roster' ? 'active' : ''}`}
-            onClick={() => setActiveTab('roster')}
-          >
-            Workforce Roster & Appraisals
-          </button>
+          {isHrOrAdmin && (
+            <button
+              type="button"
+              className={`perf-tab-btn ${activeTab === 'roster' ? 'active' : ''}`}
+              onClick={() => setActiveTab('roster')}
+            >
+              Workforce Roster & Appraisals
+            </button>
+          )}
           <button
             type="button"
             className={`perf-tab-btn ${activeTab === 'reviews' ? 'active' : ''}`}
@@ -432,13 +454,15 @@ export default function Performance() {
           >
             Goals & KPIs ({allGoals.length})
           </button>
-          <button
-            type="button"
-            className={`perf-tab-btn ${activeTab === 'analytics' ? 'active' : ''}`}
-            onClick={() => setActiveTab('analytics')}
-          >
-            Performance Analytics
-          </button>
+          {isHrOrAdmin && (
+            <button
+              type="button"
+              className={`perf-tab-btn ${activeTab === 'analytics' ? 'active' : ''}`}
+              onClick={() => setActiveTab('analytics')}
+            >
+              Performance Analytics
+            </button>
+          )}
         </div>
 
         {/* ─── TAB 1: WORKFORCE ROSTER ─── */}
@@ -556,9 +580,11 @@ export default function Performance() {
                                 <button type="button" className="perf-action-btn view" onClick={() => handleOpenView(emp)}>
                                   View
                                 </button>
-                                <button type="button" className="perf-action-btn evaluate" onClick={() => handleOpenEvaluate(emp)}>
-                                  Evaluate
-                                </button>
+                                {isHrOrAdmin && (
+                                  <button type="button" className="perf-action-btn evaluate" onClick={() => handleOpenEvaluate(emp)}>
+                                    Evaluate
+                                  </button>
+                                )}
                               </div>
                             </td>
                           </tr>

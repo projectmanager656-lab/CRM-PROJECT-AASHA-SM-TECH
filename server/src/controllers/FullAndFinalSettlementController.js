@@ -3,6 +3,7 @@ import FullAndFinalSettlement from '../models/FullAndFinalSettlement.js';
 import User from '../models/User.js';
 import Resignation from '../models/Resignation.js';
 import Payment from '../models/Payment.js';
+import { effectiveDepartment, isFinanceDepartment, isHrDepartment } from '../middleware/auth.middleware.js';
 import { createForbiddenError, createNotFoundError, createValidationError } from '../utils/apiError.js';
 import { successResponse } from '../utils/apiResponse.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
@@ -17,10 +18,11 @@ import {
 } from '../services/FullAndFinalSettlementService.js';
 
 const isHr = (user) => ['admin', 'super_admin'].includes(user?.role)
-  || String(user?.department || user?.jobDetails?.department || '').trim().toUpperCase() === 'HR';
+  || isHrDepartment(effectiveDepartment(user))
+  || String(user?.rbacRoleKey || '').toLowerCase().includes('hr');
 
 const isFinance = (user) => ['admin', 'super_admin'].includes(user?.role)
-  || String(user?.department || user?.jobDetails?.department || '').trim().toUpperCase() === 'FINANCE';
+  || isFinanceDepartment(effectiveDepartment(user));
 
 const isAuthorizedSettlementUser = (user) => isHr(user) || isFinance(user);
 

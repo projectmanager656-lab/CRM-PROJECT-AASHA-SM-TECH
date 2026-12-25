@@ -6,7 +6,19 @@ import AdminLayout from './components/AdminLayout';
 import './Dashboard.css';
 
 /* ─── helpers ──────────────────────────────────────────────────────────── */
-const list = (r) => r?.data?.data || [];
+const list = (r) => {
+  const d = r?.data?.data !== undefined ? r?.data?.data : r?.data;
+  if (Array.isArray(d)) return d;
+  if (Array.isArray(d?.projects)) return d.projects;
+  if (Array.isArray(d?.tasks)) return d.tasks;
+  if (Array.isArray(d?.leads)) return d.leads;
+  if (Array.isArray(d?.invoices)) return d.invoices;
+  if (Array.isArray(d?.attendance)) return d.attendance;
+  if (Array.isArray(d?.leaves)) return d.leaves;
+  if (Array.isArray(d?.departments)) return d.departments;
+  if (Array.isArray(d?.users)) return d.users;
+  return [];
+};
 const formatDate = (val) =>
   val
     ? new Date(val).toLocaleDateString(undefined, { day: '2-digit', month: 'short', year: 'numeric' })
@@ -82,6 +94,9 @@ export default function AdminDashboard() {
     leaves: [],
     departments: [],
     users: [],
+    bdMetrics: null,
+    itMetrics: null,
+    financeMetrics: null,
   });
 
   useEffect(() => {
@@ -95,6 +110,9 @@ export default function AdminDashboard() {
       apiClient.get('/leave-requests').catch(() => ({ data: { data: [] } })),
       apiClient.get('/admin/departments').catch(() => apiClient.get('/departments')).catch(() => ({ data: { data: [] } })),
       apiClient.get('/users').catch(() => ({ data: { data: [] } })),
+      apiClient.get('/bd/dashboard/metrics').catch(() => ({ data: { data: null } })),
+      apiClient.get('/it/dashboard/metrics').catch(() => ({ data: { data: null } })),
+      apiClient.get('/finance/dashboard?period=month').catch(() => ({ data: { data: null } })),
     ])
       .then((res) => {
         if (!on) return;
@@ -107,6 +125,9 @@ export default function AdminDashboard() {
           leaves: list(res[5]),
           departments: list(res[6]),
           users: list(res[7]),
+          bdMetrics: res[8]?.data?.data || null,
+          itMetrics: res[9]?.data?.data || null,
+          financeMetrics: res[10]?.data?.data || null,
         });
       })
       .catch((e) => {
@@ -122,35 +143,44 @@ export default function AdminDashboard() {
   }, []);
 
   /* ─── Real Dynamic Calculations ─── */
+  const usersList = Array.isArray(d.users) ? d.users : [];
+  const departmentsList = Array.isArray(d.departments) ? d.departments : [];
+  const attendanceList = Array.isArray(d.attendance) ? d.attendance : [];
+  const leavesList = Array.isArray(d.leaves) ? d.leaves : [];
+  const projectsList = Array.isArray(d.projects) ? d.projects : [];
+  const tasksList = Array.isArray(d.tasks) ? d.tasks : [];
+  const leadsList = Array.isArray(d.leads) ? d.leads : [];
+  const invoicesList = Array.isArray(d.invoices) ? d.invoices : [];
+
   // 1. Total Employees
   const totalEmployeesCount = useMemo(() => {
-    const employees = (d.users || []).filter(
+    const employees = usersList.filter(
       (u) => u.role === 'employee' && u.isActive !== false && u.employmentStatus !== 'Exited' && u.employmentStatus !== 'Terminated'
     );
-    return employees.length || (d.users || []).filter((u) => u.role === 'employee').length || (d.users || []).length;
-  }, [d.users]);
+    return employees.length || usersList.filter((u) => u.role === 'employee').length || usersList.length;
+  }, [usersList]);
 
   // 2. Total Departments
   const totalDepartmentsCount = useMemo(() => {
-    return (d.departments || []).length;
-  }, [d.departments]);
+    return departmentsList.length;
+  }, [departmentsList]);
 
   // 3. Attendance Counts
   const presentCount = useMemo(() => {
-    return d.attendance.filter(
+    return attendanceList.filter(
       (a) => a.status === 'Present' || a.status === 'Late' || a.status === 'Half Day'
     ).length;
-  }, [d.attendance]);
+  }, [attendanceList]);
 
   const onLeaveCount = useMemo(() => {
-    return d.leaves.filter((l) => l.status === 'Approved').length;
-  }, [d.leaves]);
+    return leavesList.filter((l) => l.status === 'Approved').length;
+  }, [leavesList]);
 
   const absentCount = useMemo(() => {
-    return d.attendance.filter((a) => a.status === 'Absent').length;
-  }, [d.attendance]);
+    return attendanceList.filter((a) => a.status === 'Absent').length;
+  }, [attendanceList]);
 
-  const hasAttendanceRecords = d.attendance.length > 0 || onLeaveCount > 0;
+  const hasAttendanceRecords = attendanceList.length > 0 || onLeaveCount > 0;
 
   const validTotalEmployees = totalEmployeesCount > 0 ? totalEmployeesCount : 1;
   const presentPct = hasAttendanceRecords
@@ -165,38 +195,38 @@ export default function AdminDashboard() {
 
   // 4. Projects Counts
   const activeProjectsCount = useMemo(() => {
-    return d.projects.filter((p) => p.status === 'In Progress' || p.status === 'Active').length;
-  }, [d.projects]);
+    return projectsList.filter((p) => p.status === 'In Progress' || p.status === 'Active').length;
+  }, [projectsList]);
 
   const projectStatusCounts = useMemo(() => {
     return {
-      inProgress: d.projects.filter((p) => p.status === 'In Progress' || p.status === 'Active').length,
-      completed: d.projects.filter((p) => p.status === 'Completed').length,
-      onHold: d.projects.filter((p) => p.status === 'On Hold').length,
-      cancelled: d.projects.filter((p) => p.status === 'Cancelled').length,
+      inProgress: projectsList.filter((p) => p.status === 'In Progress' || p.status === 'Active').length,
+      completed: projectsList.filter((p) => p.status === 'Completed').length,
+      onHold: projectsList.filter((p) => p.status === 'On Hold').length,
+      cancelled: projectsList.filter((p) => p.status === 'Cancelled').length,
     };
-  }, [d.projects]);
+  }, [projectsList]);
 
   // 5. Tasks Counts
   const pendingTasksCount = useMemo(() => {
-    return d.tasks.filter((t) => t.status !== 'Completed').length;
-  }, [d.tasks]);
+    return tasksList.filter((t) => t.status !== 'Completed').length;
+  }, [tasksList]);
 
   // 6. Leads Counts
   const activeLeadsCount = useMemo(() => {
-    return d.leads.filter((l) => l.status !== 'Converted' && l.status !== 'Lost').length;
-  }, [d.leads]);
+    return leadsList.filter((l) => l.status !== 'Converted' && l.status !== 'Lost').length;
+  }, [leadsList]);
 
   // 7. Invoices & Revenue
   const totalInvoiced = useMemo(() => {
-    return d.invoices.reduce((sum, inv) => sum + (Number(inv.amount || inv.total) || 0), 0);
-  }, [d.invoices]);
+    return invoicesList.reduce((sum, inv) => sum + (Number(inv.amount || inv.total) || 0), 0);
+  }, [invoicesList]);
 
   const totalPaid = useMemo(() => {
-    return d.invoices
+    return invoicesList
       .filter((inv) => inv.status === 'Paid')
       .reduce((sum, inv) => sum + (Number(inv.amount || inv.total) || 0), 0);
-  }, [d.invoices]);
+  }, [invoicesList]);
 
   const totalPendingInvoiced = Math.max(0, totalInvoiced - totalPaid);
 
@@ -236,6 +266,7 @@ export default function AdminDashboard() {
                 <div className="admin-kpi-body">
                   <span className="admin-kpi-title">TOTAL EMPLOYEES</span>
                   <strong className="admin-kpi-value">{totalEmployeesCount}</strong>
+                  <span className="admin-kpi-sub">Full Company Roster</span>
                 </div>
               </div>
 
@@ -252,6 +283,7 @@ export default function AdminDashboard() {
                 <div className="admin-kpi-body">
                   <span className="admin-kpi-title">TOTAL DEPARTMENTS</span>
                   <strong className="admin-kpi-value">{totalDepartmentsCount}</strong>
+                  <span className="admin-kpi-sub">4 Core Divisions</span>
                 </div>
               </div>
 
@@ -265,6 +297,7 @@ export default function AdminDashboard() {
                 <div className="admin-kpi-body">
                   <span className="admin-kpi-title">ACTIVE PROJECTS</span>
                   <strong className="admin-kpi-value">{activeProjectsCount}</strong>
+                  <span className="admin-kpi-sub">{projectStatusCounts.inProgress} In Progress</span>
                 </div>
               </div>
 
@@ -279,6 +312,7 @@ export default function AdminDashboard() {
                 <div className="admin-kpi-body">
                   <span className="admin-kpi-title">PENDING TASKS</span>
                   <strong className="admin-kpi-value">{pendingTasksCount}</strong>
+                  <span className="admin-kpi-sub">{tasksList.filter((t) => t.priority === 'High').length} High Priority</span>
                 </div>
               </div>
 
@@ -294,6 +328,100 @@ export default function AdminDashboard() {
                 <div className="admin-kpi-body">
                   <span className="admin-kpi-title">ACTIVE LEADS</span>
                   <strong className="admin-kpi-value">{activeLeadsCount}</strong>
+                  <span className="admin-kpi-sub">{leadsList.length} Total Sourced</span>
+                </div>
+              </div>
+            </div>
+
+            {/* ══════════════════════════════════════════════════════════
+                4 DEPARTMENTS CENTRAL PULSE (HR, BD, Finance, IT)
+            ══════════════════════════════════════════════════════════ */}
+            <div className="admin-dept-pulse-grid">
+              {/* 1. HR Department */}
+              <div className="admin-dept-card hr" onClick={() => navigate('/admin/employees')}>
+                <div className="admin-dept-card-header">
+                  <div className="admin-dept-badge hr">HR DEPARTMENT</div>
+                  <span className="admin-dept-action-text">Manage &rarr;</span>
+                </div>
+                <div className="admin-dept-metrics-row">
+                  <div className="admin-dept-stat">
+                    <span className="label">Total Staff</span>
+                    <strong className="val">{totalEmployeesCount}</strong>
+                  </div>
+                  <div className="admin-dept-stat">
+                    <span className="label">Present Today</span>
+                    <strong className="val text-success">{presentCount}</strong>
+                  </div>
+                  <div className="admin-dept-stat">
+                    <span className="label">Pending Leaves</span>
+                    <strong className="val text-warning">{onLeaveCount}</strong>
+                  </div>
+                </div>
+              </div>
+
+              {/* 2. Business Development */}
+              <div className="admin-dept-card bd" onClick={() => navigate('/admin/leads')}>
+                <div className="admin-dept-card-header">
+                  <div className="admin-dept-badge bd">BUSINESS DEVELOPMENT</div>
+                  <span className="admin-dept-action-text">Manage &rarr;</span>
+                </div>
+                <div className="admin-dept-metrics-row">
+                  <div className="admin-dept-stat">
+                    <span className="label">Active Leads</span>
+                    <strong className="val">{activeLeadsCount}</strong>
+                  </div>
+                  <div className="admin-dept-stat">
+                    <span className="label">Total Leads</span>
+                    <strong className="val">{leadsList.length}</strong>
+                  </div>
+                  <div className="admin-dept-stat">
+                    <span className="label">Won Deals</span>
+                    <strong className="val text-success">{d.bdMetrics?.stats?.totalWon || leadsList.filter((l) => l.status === 'Converted' || l.status === 'Won').length}</strong>
+                  </div>
+                </div>
+              </div>
+
+              {/* 3. Finance & Accounts */}
+              <div className="admin-dept-card fin" onClick={() => navigate('/admin/invoices')}>
+                <div className="admin-dept-card-header">
+                  <div className="admin-dept-badge fin">FINANCE & ACCOUNTS</div>
+                  <span className="admin-dept-action-text">Manage &rarr;</span>
+                </div>
+                <div className="admin-dept-metrics-row">
+                  <div className="admin-dept-stat">
+                    <span className="label">Invoiced</span>
+                    <strong className="val">{formatINR(totalInvoiced)}</strong>
+                  </div>
+                  <div className="admin-dept-stat">
+                    <span className="label">Paid Revenue</span>
+                    <strong className="val text-success">{formatINR(totalPaid)}</strong>
+                  </div>
+                  <div className="admin-dept-stat">
+                    <span className="label">Pending Due</span>
+                    <strong className="val text-danger">{formatINR(totalPendingInvoiced)}</strong>
+                  </div>
+                </div>
+              </div>
+
+              {/* 4. IT Department */}
+              <div className="admin-dept-card it" onClick={() => navigate('/admin/projects')}>
+                <div className="admin-dept-card-header">
+                  <div className="admin-dept-badge it">IT OPERATIONS</div>
+                  <span className="admin-dept-action-text">Manage &rarr;</span>
+                </div>
+                <div className="admin-dept-metrics-row">
+                  <div className="admin-dept-stat">
+                    <span className="label">IT Projects</span>
+                    <strong className="val">{d.itMetrics?.stats?.activeProjects || projectsList.filter((p) => p.category === 'Tech' || p.category === 'IT' || p.department === 'IT').length}</strong>
+                  </div>
+                  <div className="admin-dept-stat">
+                    <span className="label">Open Tickets</span>
+                    <strong className="val text-warning">{d.itMetrics?.stats?.openTickets || 0}</strong>
+                  </div>
+                  <div className="admin-dept-stat">
+                    <span className="label">Open Bugs</span>
+                    <strong className="val text-danger">{d.itMetrics?.stats?.openBugs || 0}</strong>
+                  </div>
                 </div>
               </div>
             </div>
@@ -375,11 +503,11 @@ export default function AdminDashboard() {
                   </button>
                 </div>
 
-                {d.tasks.length === 0 ? (
+                {tasksList.length === 0 ? (
                   <div className="admin-empty-card">No tasks allocated yet.</div>
                 ) : (
                   <ul className="admin-task-list">
-                    {d.tasks.slice(0, 4).map((task) => {
+                    {tasksList.slice(0, 4).map((task) => {
                       const prioClass = String(task.priority || 'medium').toLowerCase();
                       return (
                         <li key={task._id} className="admin-task-item">
@@ -469,7 +597,7 @@ export default function AdminDashboard() {
                       <div
                         className="admin-dist-bar-fill blue"
                         style={{
-                          width: `${d.projects.length ? (projectStatusCounts.inProgress / d.projects.length) * 100 : 0}%`,
+                          width: `${projectsList.length ? (projectStatusCounts.inProgress / projectsList.length) * 100 : 0}%`,
                         }}
                       />
                     </div>
@@ -484,7 +612,7 @@ export default function AdminDashboard() {
                       <div
                         className="admin-dist-bar-fill green"
                         style={{
-                          width: `${d.projects.length ? (projectStatusCounts.completed / d.projects.length) * 100 : 0}%`,
+                          width: `${projectsList.length ? (projectStatusCounts.completed / projectsList.length) * 100 : 0}%`,
                         }}
                       />
                     </div>
@@ -499,7 +627,7 @@ export default function AdminDashboard() {
                       <div
                         className="admin-dist-bar-fill amber"
                         style={{
-                          width: `${d.projects.length ? (projectStatusCounts.onHold / d.projects.length) * 100 : 0}%`,
+                          width: `${projectsList.length ? (projectStatusCounts.onHold / projectsList.length) * 100 : 0}%`,
                         }}
                       />
                     </div>
@@ -514,7 +642,7 @@ export default function AdminDashboard() {
                       <div
                         className="admin-dist-bar-fill red"
                         style={{
-                          width: `${d.projects.length ? (projectStatusCounts.cancelled / d.projects.length) * 100 : 0}%`,
+                          width: `${projectsList.length ? (projectStatusCounts.cancelled / projectsList.length) * 100 : 0}%`,
                         }}
                       />
                     </div>

@@ -297,14 +297,12 @@ export default function Training() {
   // Initial Load Lookups & Tab Data
   useEffect(() => {
     // Fetch departments
-    apiClient.get('/admin/departments')
-      .catch(() => apiClient.get('/departments'))
+    apiClient.get('/departments')
       .then((res) => setDepartments(res.data?.data || []))
       .catch(() => { });
 
     // Fetch employees
-    apiClient.get('/admin/employees')
-      .catch(() => apiClient.get('/users'))
+    apiClient.get('/users')
       .then((res) => setEmployees(res.data?.data || []))
       .catch(() => { });
 

@@ -24,10 +24,35 @@ const fields = [
 ];
 
 const columns = [
-  { key: 'name', label: 'Lead' },
+  {
+    key: 'name',
+    label: 'Lead Name',
+    format: (v, item) => (
+      <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+        <div style={{ width: '28px', height: '28px', borderRadius: '7px', background: '#fff7ed', color: '#ea580c', border: '1px solid #ffedd5', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ width: '14px', height: '14px' }}>
+            <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+            <circle cx="12" cy="7" r="4" />
+          </svg>
+        </div>
+        <div>
+          <span className="admin-entity-name" title={v}>{v}</span>
+          {item?.email && <div style={{ fontSize: '0.72rem', color: '#64748b' }}>{item.email}</div>}
+        </div>
+      </div>
+    ),
+  },
   { key: 'company', label: 'Company' },
   { key: 'owner', label: 'Assigned To' },
-  { key: 'source', label: 'Source' },
+  {
+    key: 'source',
+    label: 'Source',
+    format: (v) => (
+      <span style={{ display: 'inline-block', padding: '0.2rem 0.55rem', borderRadius: '6px', fontSize: '0.75rem', fontWeight: '600', background: '#f8fafc', color: '#475569', border: '1px solid #e2e8f0' }}>
+        {v || 'Direct'}
+      </span>
+    ),
+  },
   { key: 'status', label: 'Status' },
 ];
 

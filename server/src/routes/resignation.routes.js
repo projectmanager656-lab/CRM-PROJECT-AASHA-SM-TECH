@@ -7,7 +7,7 @@ const router = Router();
 router.use(authenticateToken);
 
 // 1. KPI Summary
-router.get('/summary', ResignationController.summary);
+router.get('/summary', authorizeHrOrAdmin, ResignationController.summary);
 
 // 2. Main List & Submit
 router.route('/')

@@ -50,6 +50,12 @@ const calendarEventSchema = new mongoose.Schema(
       enum: ['Online Video', 'In-Person', 'Telephonic', ''],
       default: 'Online Video',
     },
+    holidayType: {
+      type: String,
+      enum: ['National', 'Company', 'Regional', 'Optional', ''],
+      default: 'Company',
+    },
+    isOptionalHoliday: { type: Boolean, default: false },
     notes: { type: String, trim: true, default: '' },
   },
   { timestamps: true }

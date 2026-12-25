@@ -5,11 +5,17 @@ import LeaveRequest from '../models/LeaveRequest.js';
 import Notification from '../models/Notification.js';
 import Payment from '../models/Payment.js';
 import CompanySetting from '../models/CompanySetting.js';
+import { effectiveDepartment, isHrDepartment } from '../middleware/auth.middleware.js';
+import { isUserFinanceAdminOrHead } from '../routes/finance.routes.js';
 import { createForbiddenError, createNotFoundError, createValidationError } from '../utils/apiError.js';
 import { createdResponse, successResponse } from '../utils/apiResponse.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 
-const isHrOrAdmin = (user) => ['admin', 'super_admin'].includes(user?.role) || user?.department === 'HR';
+const isHrOrAdmin = (user) =>
+  ['admin', 'super_admin'].includes(String(user?.role || '').trim().toLowerCase()) ||
+  isHrDepartment(effectiveDepartment(user)) ||
+  String(user?.rbacRoleKey || '').trim().toLowerCase().includes('hr') ||
+  isUserFinanceAdminOrHead(user);
 
 const round2 = (val) => Math.round((Number(val) || 0) * 100) / 100;
 
@@ -469,7 +475,9 @@ export const PayrollController = {
 
     const [allRecords, activeEmployeeCount] = await Promise.all([
       Payroll.find(filter).populate('user', 'department jobDetails'),
-      User.countDocuments({ role: 'employee', isActive: true, employmentStatus: { $nin: ['Exited', 'Terminated'] } }),
+      isHR
+        ? User.countDocuments({ role: 'employee', isActive: true, employmentStatus: { $nin: ['Exited', 'Terminated'] } })
+        : Promise.resolve(null),
     ]);
 
     let pendingCount = 0;

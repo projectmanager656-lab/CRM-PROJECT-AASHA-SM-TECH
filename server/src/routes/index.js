@@ -31,25 +31,49 @@ import fullAndFinalSettlementRoutes from './fullAndFinalSettlement.routes.js';
 import accessManagementRoutes from './accessManagement.routes.js';
 import expenseRoutes from './expense.routes.js';
 import hrSupportRoutes from './hrSupport.routes.js';
+import itRoutes from './it.routes.js';
+import aiRoutes from './ai.routes.js';
+import financeRoutes from './finance.routes.js';
+import globalEmployeeRoutes from './globalEmployee.routes.js';
+
+// Business Development routes
+import bdRoutes from './bd.routes.js';
+import projectRoutes from './project.routes.js';
+import targetRoutes from './target.routes.js';
+import pricingRoutes from './pricing.routes.js';
+
+import { getMaskedDbInfo } from '../config/database.js';
+import { requireDbConnection } from '../middleware/dbCheck.middleware.js';
 
 const router = Router();
 
 // Health check endpoint
 router.get('/health', asyncHandler((req, res) => {
+  const dbInfo = getMaskedDbInfo();
   const healthStatus = {
-    status: 'operational',
+    status: dbInfo.state === 'connected' ? 'operational' : 'degraded',
     timestamp: new Date().toISOString(),
     uptime: process.uptime(),
     environment: process.env.NODE_ENV || 'development',
     version: '1.0.0',
+    database: {
+      status: dbInfo.state,
+      name: dbInfo.databaseName,
+      cluster: dbInfo.clusterHost,
+    },
   };
 
   res.json(successResponse(healthStatus, 'API is running'));
 }));
 
+// Guard all data-driven routes to ensure database is connected before processing
+router.use(requireDbConnection);
+
 // Authentication routes
 router.use('/auth', authRoutes);
+
 router.get('/departments', DepartmentController.publicList);
+router.use('/global-employees', globalEmployeeRoutes);
 router.use('/users', userRoutes);
 router.use('/performance', performanceRoutes);
 router.use('/recruitment', recruitmentRoutes);
@@ -62,9 +86,16 @@ router.use('/full-and-final-settlements', fullAndFinalSettlementRoutes);
 router.use('/access-management', accessManagementRoutes);
 router.use('/hr-support', hrSupportRoutes);
 router.use('/tasks', taskRoutes);
-router.use('/projects', ownedResourceRouters.projects);
+router.use('/projects', projectRoutes);
+router.use('/targets', targetRoutes);
+router.use('/pricing', pricingRoutes);
 router.use('/leads', ownedResourceRouters.leads);
 router.use('/clients', ownedResourceRouters.clients);
+router.use('/bd', bdRoutes);
+router.use('/activities', bdRoutes);
+router.use('/it', itRoutes);
+router.use('/ai', aiRoutes);
+router.use('/finance', financeRoutes);
 router.use('/attendance', attendanceRouter);
 router.use('/leave-requests', leaveRouter);
 router.use('/documents', documentRoutes);

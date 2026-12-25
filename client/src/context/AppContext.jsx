@@ -63,8 +63,9 @@ export function AppContextProvider({ children }) {
         })
         .finally(() => { setLoading(false); if (!storedToken) setPermissionsLoading(false); });
     } else if (storedUser) {
-      setUser(JSON.parse(storedUser));
-      setIsAuthenticated(true);
+      localStorage.removeItem('authUser');
+      setUser(null);
+      setIsAuthenticated(false);
       setLoading(false);
       setPermissionsLoading(false);
     } else {

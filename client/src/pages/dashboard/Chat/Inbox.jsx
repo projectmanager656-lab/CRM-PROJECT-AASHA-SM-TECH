@@ -22,6 +22,7 @@ export default function Inbox() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const messagesEndRef = useRef(null);
 
+  const currentUserId = String(user?._id || user?.userId || '');
   // Select Layout based on role
   const Layout = user?.role === 'super_admin' ? SuperAdminLayout : (user?.role === 'admin' ? AdminLayout : UserLayout);
 
@@ -96,7 +97,7 @@ export default function Inbox() {
       
       const optimisticMessage = {
         _id: Date.now().toString(),
-        sender: user.userId,
+        sender: currentUserId,
         recipient: activeContact.contactId,
         content: content,
         createdAt: new Date().toISOString()
@@ -205,12 +206,15 @@ export default function Inbox() {
                 {messages.length === 0 ? (
                   <div className="chat-empty">Send a message to start the conversation</div>
                 ) : (
-                  messages.map(msg => (
-                    <div key={msg._id} className={`message-bubble ${msg.sender === user.userId ? 'sent' : 'received'}`}>
+                  messages.map(msg => {
+                    const senderId = String(msg.sender?._id || msg.sender || '');
+                    return (
+                    <div key={msg._id} className={`message-bubble ${senderId === currentUserId ? 'sent' : 'received'}`}>
                       <div className="message-content">{msg.content}</div>
                       <div className="message-time">{new Date(msg.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</div>
                     </div>
-                  ))
+                    );
+                  })
                 )}
                 <div ref={messagesEndRef} />
               </div>

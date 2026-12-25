@@ -31,7 +31,7 @@ export const HRReportController = {
       candidates,
       assets,
     ] = await Promise.all([
-      User.find({ role: 'employee' }).lean(),
+      User.find({ role: { $in: ['employee', 'user'] } }).lean(),
       Department.find().lean(),
       Attendance.find().populate('user', 'firstName lastName email department').lean(),
       LeaveRequest.find().populate('user', 'firstName lastName email department').lean(),
@@ -130,8 +130,9 @@ export const HRReportController = {
     const ratingDistribution = { excellent: 0, good: 0, average: 0, needsImprovement: 0 };
 
     performanceReviews.forEach((r) => {
-      if (r.overallScore) {
-        const score = Number(r.overallScore);
+      const rawRating = r.overallRating ?? r.overallScore;
+      if (rawRating) {
+        const score = Number(rawRating);
         totalScoreSum += score;
         completedReviewsCount += 1;
 
@@ -239,7 +240,7 @@ export const HRReportController = {
     if (!department || department === 'All') {
       // Return aggregated department list
       const departments = await Department.find().populate('manager', 'firstName lastName email').lean();
-      const allUsers = await User.find({ role: 'employee' }).lean();
+      const allUsers = await User.find({ role: { $in: ['employee', 'user'] } }).lean();
       const assets = await Asset.find().lean();
       const payrolls = await Payroll.find().lean();
 
@@ -274,22 +275,24 @@ export const HRReportController = {
 
     // Specific Department Deep-Dive
     const deptName = String(department).trim();
+    const escapedDeptName = deptName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const deptRegex = new RegExp(`^${escapedDeptName}$`, 'i');
 
     const [deptDoc, staff, attendances, leaveRequests, payrolls, reviews, assets, jobs] = await Promise.all([
-      Department.findOne({ name: { $regex: new RegExp(`^${deptName}$`, 'i') } }).populate('manager', 'firstName lastName email designation').lean(),
+      Department.findOne({ name: { $regex: deptRegex } }).populate('manager', 'firstName lastName email designation').lean(),
       User.find({
-        role: 'employee',
+        role: { $in: ['employee', 'user'] },
         $or: [
-          { department: { $regex: new RegExp(`^${deptName}$`, 'i') } },
-          { 'jobDetails.department': { $regex: new RegExp(`^${deptName}$`, 'i') } },
+          { department: { $regex: deptRegex } },
+          { 'jobDetails.department': { $regex: deptRegex } },
         ],
       }).lean(),
       Attendance.find().populate('user', 'firstName lastName email department').lean(),
       LeaveRequest.find().populate('user', 'firstName lastName email department').lean(),
       Payroll.find().populate('user', 'firstName lastName email department').lean(),
       PerformanceReview.find().populate('user', 'firstName lastName email department').lean(),
-      Asset.find({ department: { $regex: new RegExp(`^${deptName}$`, 'i') } }).populate('assignedTo', 'firstName lastName email').lean(),
-      JobRequisition.find({ department: { $regex: new RegExp(`^${deptName}$`, 'i') } }).lean(),
+      Asset.find({ department: { $regex: deptRegex } }).populate('assignedTo', 'firstName lastName email').lean(),
+      JobRequisition.find({ department: { $regex: deptRegex } }).lean(),
     ]);
 
     const staffIds = new Set(staff.map((s) => String(s._id)));
@@ -311,7 +314,7 @@ export const HRReportController = {
 
     // Department Performance
     const deptReviews = reviews.filter((r) => staffIds.has(String(r.user?._id || r.user)));
-    const avgScore = deptReviews.length > 0 ? deptReviews.reduce((sum, r) => sum + (Number(r.overallScore) || 0), 0) / deptReviews.length : 0;
+    const avgScore = deptReviews.length > 0 ? deptReviews.reduce((sum, r) => sum + (Number(r.overallRating ?? r.overallScore) || 0), 0) / deptReviews.length : 0;
 
     // Department Assets
     const totalAssetVal = assets.reduce((sum, a) => sum + (Number(a.purchaseCost) || 0), 0);
@@ -337,7 +340,7 @@ export const HRReportController = {
         leavesCount: empLeaves.length,
         lastGrossSalary: empPay?.gross || 0,
         lastNetSalary: empPay?.net || 0,
-        performanceScore: empReview?.overallScore || null,
+        performanceScore: empReview?.overallRating ?? empReview?.overallScore ?? null,
         assignedAssetsCount: empAssets.length,
       };
     });
@@ -385,7 +388,7 @@ export const HRReportController = {
       LeaveRequest.find({ user: userId }).sort({ createdAt: -1 }).lean(),
       Payroll.find({ user: userId }).sort({ createdAt: -1 }).lean(),
       PerformanceReview.find({ user: userId }).sort({ createdAt: -1 }).lean(),
-      Document.find({ user: userId }).sort({ createdAt: -1 }).lean(),
+      Document.find({ owner: userId }).sort({ createdAt: -1 }).lean(),
       Asset.find({ assignedTo: userId }).lean(),
       Resignation.find({ user: userId }).sort({ createdAt: -1 }).lean(),
     ]);
@@ -423,7 +426,7 @@ export const HRReportController = {
 
     // Performance review summaries
     const latestReview = reviews[0] || null;
-    const averageScore = reviews.length > 0 ? Number((reviews.reduce((s, r) => s + (Number(r.overallScore) || 0), 0) / reviews.length).toFixed(2)) : null;
+    const averageScore = reviews.length > 0 ? Number((reviews.reduce((s, r) => s + (Number(r.overallRating ?? r.overallScore) || 0), 0) / reviews.length).toFixed(2)) : null;
 
     // Documents stats
     let verifiedDocs = 0;
@@ -478,7 +481,7 @@ export const HRReportController = {
           payrollSummary: {
             totalPayrolls: payrolls.length,
             latestRecord: payrolls[0] || null,
-            baseSalary: user.jobDetails?.salary || payrolls[0]?.baseSalary || 0,
+            baseSalary: user.salaryDetails?.basicSalary || payrolls[0]?.basicSalary || 0,
             recentPayrolls: payrolls.slice(0, 6),
           },
           performanceSummary: {

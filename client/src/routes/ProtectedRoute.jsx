@@ -2,10 +2,17 @@ import { useContext } from 'react';
 import { Navigate } from 'react-router-dom';
 import { AppContext } from '../context/AppContext';
 
-export default function ProtectedRoute({ children, requiredRoles = null, permission = null }) {
+export default function ProtectedRoute({
+  children,
+  requiredRoles = null,
+  permission = null,
+  allowedDepartments = null,
+}) {
   const { isAuthenticated, user, loading, permissionsLoading, can } = useContext(AppContext);
   const normalizedUserRole = String(user?.role || '').trim().toLowerCase();
   const allowedRoles = (requiredRoles || []).map((role) => String(role).trim().toLowerCase());
+  const normalizedUserDept = String(user?.department || user?.jobDetails?.department || '').trim().toUpperCase();
+  const allowedDeptList = (allowedDepartments || []).map((dept) => String(dept).trim().toUpperCase());
 
   if (loading || (isAuthenticated && permission && permissionsLoading)) {
     return (
@@ -35,6 +42,15 @@ export default function ProtectedRoute({ children, requiredRoles = null, permiss
   }
 
   if (requiredRoles && allowedRoles.length > 0 && !allowedRoles.includes(normalizedUserRole)) {
+    return <Navigate to="/unauthorized" replace />;
+  }
+
+  if (
+    allowedDepartments &&
+    allowedDeptList.length > 0 &&
+    !['admin', 'super_admin'].includes(normalizedUserRole) &&
+    !allowedDeptList.includes(normalizedUserDept)
+  ) {
     return <Navigate to="/unauthorized" replace />;
   }
 

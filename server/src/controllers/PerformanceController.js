@@ -4,8 +4,9 @@ import User from '../models/User.js';
 import { createForbiddenError, createNotFoundError, createValidationError } from '../utils/apiError.js';
 import { createdResponse, successResponse } from '../utils/apiResponse.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { effectiveDepartment, isHrDepartment } from '../middleware/auth.middleware.js';
 
-const isHrOrAdmin = (user) => ['admin', 'super_admin'].includes(user?.role) || user?.department === 'HR';
+const isHrOrAdmin = (user) => ['admin', 'super_admin'].includes(user?.role) || isHrDepartment(effectiveDepartment(user));
 
 export const PerformanceController = {
   // 1. List reviews with filtering
@@ -36,6 +37,9 @@ export const PerformanceController = {
 
   // 2. Summary & Analytics
   summary: asyncHandler(async (req, res) => {
+    if (!isHrOrAdmin(req.user)) {
+      throw createForbiddenError('Only HR and Administrators can access company-wide performance summary');
+    }
     const [employees, allReviews] = await Promise.all([
       User.find({
         role: 'employee',
@@ -77,7 +81,7 @@ export const PerformanceController = {
 
     // Department breakdown
     const deptMap = {};
-    const OFFICIAL_DEPTS = ['HR', 'Finance', 'Business Development', 'Digital Marketing', 'Video Editor', 'Tech'];
+    const OFFICIAL_DEPTS = ['HR', 'Finance', 'Business Development', 'Digital Marketing', 'Video Editor', 'Tech', 'IT'];
     OFFICIAL_DEPTS.forEach((d) => {
       deptMap[d] = { count: 0, completed: 0, ratingSum: 0, avgRating: 0 };
     });

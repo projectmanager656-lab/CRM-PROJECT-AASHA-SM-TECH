@@ -5,7 +5,7 @@ import apiClient from '../../../../../services/apiClient';
 import UserLayout from '../components/UserLayout';
 import './HRReports.css';
 
-const OFFICIAL_DEPARTMENTS = ['All', 'HR', 'Finance', 'Business Development', 'Digital Marketing', 'Video Editor', 'Tech'];
+const OFFICIAL_DEPARTMENTS = ['All', 'HR', 'Finance', 'Business Development', 'Digital Marketing', 'Video Editor', 'Tech', 'IT'];
 
 const formatDate = (val) => {
   if (!val) return '—';
@@ -92,7 +92,7 @@ export default function HRReports() {
       ] = await Promise.all([
         apiClient.get('/reports/hr/overview').catch(() => ({ data: { data: null } })),
         apiClient.get('/users').catch(() => ({ data: { data: [] } })),
-        apiClient.get('/admin/departments').catch(() => apiClient.get('/departments')).catch(() => ({ data: { data: [] } })),
+        apiClient.get('/departments').catch(() => ({ data: { data: [] } })),
         apiClient.get('/attendance').catch(() => ({ data: { data: [] } })),
         apiClient.get('/leave-requests').catch(() => ({ data: { data: [] } })),
         apiClient.get('/payroll').catch(() => ({ data: { data: [] } })),
@@ -103,7 +103,7 @@ export default function HRReports() {
 
       setOverviewData(overviewRes.data?.data || null);
 
-      const allEmps = (usersRes.data?.data || []).filter((u) => u.role === 'employee');
+      const allEmps = (usersRes.data?.data || []).filter((u) => ['employee', 'user'].includes(u.role));
       setEmployees(allEmps);
       setDepartments(deptRes.data?.data || []);
       setAttendances(attRes.data?.data || []);
@@ -391,7 +391,7 @@ export default function HRReports() {
           'Employee Name': r.user ? `${r.user.firstName || ''} ${r.user.lastName || ''}`.trim() || r.user.email : '—',
           'Department': r.user?.department || '—',
           'Review Cycle': r.reviewCycle || '—',
-          'Overall Score (1-5)': r.overallScore ? Number(r.overallScore).toFixed(1) : '—',
+          'Overall Score (1-5)': (r.overallRating ?? r.overallScore) ? Number(r.overallRating ?? r.overallScore).toFixed(1) : '—',
           'Productivity (1-5)': r.ratings?.productivity || '—',
           'Quality of Work (1-5)': r.ratings?.qualityOfWork || '—',
           'Teamwork (1-5)': r.ratings?.teamwork || '—',
@@ -554,7 +554,7 @@ export default function HRReports() {
         if (employee360Data.performanceSummary?.reviewsList?.length > 0) {
           const perfRows = employee360Data.performanceSummary.reviewsList.map((r) => ({
             'Review Cycle': r.reviewCycle,
-            'Overall Score (1-5)': r.overallScore ? Number(r.overallScore).toFixed(1) : '—',
+            'Overall Score (1-5)': (r.overallRating ?? r.overallScore) ? Number(r.overallRating ?? r.overallScore).toFixed(1) : '—',
             'Productivity (1-5)': r.ratings?.productivity || '—',
             'Quality of Work (1-5)': r.ratings?.qualityOfWork || '—',
             'Teamwork (1-5)': r.ratings?.teamwork || '—',
@@ -1346,7 +1346,7 @@ export default function HRReports() {
                         <tr key={r._id}>
                           <td><strong>{r.user ? `${r.user.firstName || ''} ${r.user.lastName || ''}`.trim() || r.user.email : '—'}</strong></td>
                           <td>{r.reviewCycle || '—'}</td>
-                          <td><strong style={{ color: '#ea580c' }}>{r.overallScore ? `${Number(r.overallScore).toFixed(1)} / 5.0` : '—'}</strong></td>
+                          <td><strong style={{ color: '#ea580c' }}>{(r.overallRating ?? r.overallScore) ? `${Number(r.overallRating ?? r.overallScore).toFixed(1)} / 5.0` : '—'}</strong></td>
                           <td>{r.ratings?.productivity || '—'}/5</td>
                           <td>{r.ratings?.qualityOfWork || '—'}/5</td>
                           <td>{r.ratings?.teamwork || '—'}/5</td>
@@ -1685,8 +1685,8 @@ export default function HRReports() {
                   <div className="hr-rep-kpi-card orange">
                     <span className="hr-rep-kpi-label">Performance Rating</span>
                     <strong className="hr-rep-kpi-value">
-                      {employee360Data.performanceSummary?.latestReview?.overallScore
-                        ? `${Number(employee360Data.performanceSummary.latestReview.overallScore).toFixed(1)} / 5.0`
+                      {(employee360Data.performanceSummary?.latestReview?.overallRating ?? employee360Data.performanceSummary?.latestReview?.overallScore)
+                        ? `${Number(employee360Data.performanceSummary.latestReview.overallRating ?? employee360Data.performanceSummary.latestReview.overallScore).toFixed(1)} / 5.0`
                         : '—'}
                     </strong>
                   </div>

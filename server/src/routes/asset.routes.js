@@ -7,7 +7,7 @@ const router = Router();
 router.use(authenticateToken);
 
 // 1. Asset Summary KPI
-router.get('/summary', AssetController.summary);
+router.get('/summary', authorizeHrOrAdmin, AssetController.summary);
 
 // 2. Asset List & Create
 router

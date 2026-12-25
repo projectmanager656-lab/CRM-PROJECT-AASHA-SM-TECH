@@ -7,8 +7,9 @@ import Asset from '../models/Asset.js';
 import { createForbiddenError, createNotFoundError, createValidationError } from '../utils/apiError.js';
 import { createdResponse, successResponse } from '../utils/apiResponse.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { effectiveDepartment, isHrDepartment } from '../middleware/auth.middleware.js';
 
-const isHrOrAdmin = (user) => ['admin', 'super_admin'].includes(user?.role) || user?.department === 'HR';
+const isHrOrAdmin = (user) => ['admin', 'super_admin'].includes(user?.role) || isHrDepartment(effectiveDepartment(user));
 
 const actorName = (user) =>
   [user?.firstName, user?.lastName].filter(Boolean).join(' ') || user?.email || 'HR Manager';
@@ -43,12 +44,18 @@ export const OnboardingController = {
 
     const assetsPending = all.filter((o) =>
       o.status !== 'Completed' &&
-      (o.checklist || []).some((item) => item.task.includes('Asset') || item.task.includes('Laptop') && item.status === 'Pending')
+      (o.checklist || []).some((item) => {
+        const taskName = String(item.task || '');
+        return (taskName.includes('Asset') || taskName.includes('Laptop')) && item.status === 'Pending';
+      })
     ).length;
 
     const accessPending = all.filter((o) =>
       o.status !== 'Completed' &&
-      (o.checklist || []).some((item) => item.task.includes('Access') || item.task.includes('Email') && item.status === 'Pending')
+      (o.checklist || []).some((item) => {
+        const taskName = String(item.task || '');
+        return (taskName.includes('Access') || taskName.includes('Email')) && item.status === 'Pending';
+      })
     ).length;
 
     res.json(
@@ -71,6 +78,9 @@ export const OnboardingController = {
   // 2. List Onboarding Records
   list: asyncHandler(async (req, res) => {
     const filter = {};
+    if (!isHrOrAdmin(req.user)) {
+      filter.employee = req.user.userId;
+    }
 
     if (req.query.status && req.query.status !== 'All') {
       filter.status = req.query.status;
@@ -142,6 +152,9 @@ export const OnboardingController = {
       .populate('assignedHr', 'firstName lastName email department designation');
 
     if (!onboarding) throw createNotFoundError('Onboarding record not found');
+    if (!isHrOrAdmin(req.user) && String(onboarding.employee?._id || onboarding.employee) !== String(req.user.userId)) {
+      throw createForbiddenError('Access denied');
+    }
 
     const empId = onboarding.employee?._id;
 
@@ -347,7 +360,8 @@ export const OnboardingController = {
     const onboarding = await Onboarding.findById(req.params.id);
     if (!onboarding) throw createNotFoundError('Onboarding record not found');
 
-    const { itemId, status, owner, dueDate, remarks } = req.body;
+    const itemId = req.body.itemId || req.params.itemId;
+    const { status, owner, dueDate, remarks } = req.body;
     if (!itemId) throw createValidationError('Checklist item ID is required');
 
     const item = onboarding.checklist.id(itemId);
@@ -368,7 +382,7 @@ export const OnboardingController = {
     if (remarks !== undefined) item.remarks = remarks;
 
     // If item was updated and overall status is Pending, transition to In Progress
-    if (onboarding.status === 'Pending' && status === 'In Progress' || status === 'Completed') {
+    if (onboarding.status === 'Pending' && (status === 'In Progress' || status === 'Completed')) {
       onboarding.status = 'In Progress';
       onboarding.auditTrail.unshift({
         action: 'Status Transition',

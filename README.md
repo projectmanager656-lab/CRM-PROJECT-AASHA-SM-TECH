@@ -86,7 +86,7 @@ IT-Company-Management-System/
 
 1. **Server Configuration** (`server/.env`)
    ```
-   PORT=5000
+   PORT=5005
    NODE_ENV=development
    MONGODB_URI=mongodb://localhost:27017/it-management-system
    CLIENT_URL=http://localhost:5173
@@ -95,7 +95,7 @@ IT-Company-Management-System/
 
 2. **Client Configuration** (`client/.env`)
    ```
-   VITE_API_URL=http://localhost:5000/api/v1
+   VITE_API_URL=http://localhost:5005/api/v1
    VITE_ENV=development
    ```
 
@@ -112,7 +112,7 @@ npm run dev
 ```bash
 cd server
 npm run dev
-# Server running on http://localhost:5000
+# Server running on http://localhost:5005
 ```
 
 **Start Frontend (new terminal):**
@@ -126,7 +126,7 @@ npm run dev
 
 1. **Check Backend Health:**
    ```bash
-   curl http://localhost:5000/api/v1/health
+   curl http://localhost:5005/api/v1/health
    ```
 
    Expected response:
@@ -213,7 +213,7 @@ src/
 
 ### Base URL
 ```
-http://localhost:5000/api/v1
+http://localhost:5005/api/v1
 ```
 
 ### Health Check
@@ -330,7 +330,7 @@ chore: dependency updates
 - Verify connection string format
 
 ### Port Already in Use
-- Server default: 5000
+- Server default: 5005
 - Client default: 5173
 - Modify in `.env` files if needed
 

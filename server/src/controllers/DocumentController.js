@@ -9,10 +9,11 @@ import AccessAudit from '../models/AccessAudit.js';
 import { createForbiddenError, createNotFoundError, createValidationError } from '../utils/apiError.js';
 import { createdResponse, successResponse } from '../utils/apiResponse.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { effectiveDepartment, isHrDepartment } from '../middleware/auth.middleware.js';
 
 const uploadRoot = path.resolve('uploads/documents');
 
-const isHrOrAdmin = (user) => ['admin', 'super_admin'].includes(user?.role) || user?.department === 'HR';
+const isHrOrAdmin = (user) => ['admin', 'super_admin'].includes(user?.role) || isHrDepartment(effectiveDepartment(user));
 
 const getFullName = (user) => {
   if (!user) return 'System User';
@@ -271,9 +272,10 @@ export const DocumentController = {
     const now = new Date();
     const thirtyDaysAhead = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
 
+    const hrAccess = isHrOrAdmin(req.user);
     const [allDocs, totalEmployees, requirements] = await Promise.all([
       Document.find(filter).select('status category documentType expiryDate owner').lean(),
-      User.countDocuments({ role: 'employee', isActive: true, employmentStatus: { $nin: ['Exited', 'Terminated'] } }),
+      hrAccess ? User.countDocuments({ role: 'employee', isActive: true, employmentStatus: { $nin: ['Exited', 'Terminated'] } }) : Promise.resolve(null),
       DocumentRequirement.find({ isMandatory: true }).lean(),
     ]);
 

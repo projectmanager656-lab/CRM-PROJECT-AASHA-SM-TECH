@@ -7,6 +7,7 @@ import { authenticateToken, authorizeHrOrAdmin } from '../middleware/auth.middle
 const router = Router();
 
 router.use(authenticateToken);
+router.use(authorizeHrOrAdmin);
 
 // 1. Recruitment KPI Summary
 router.get('/summary', RecruitmentController.summary);

@@ -32,7 +32,7 @@ const generateEmployeeId = () => {
   return `EMP-${randomNum}`;
 };
 
-export default function HREmployees() {
+export default function HREmployees({ Layout = UserLayout }) {
   const [employees, setEmployees] = useState([]);
   const [departments, setDepartments] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -62,6 +62,7 @@ export default function HREmployees() {
   // 360 Profile Data (Safety: loaded strictly for selected employee)
   const [profileLoading, setProfileLoading] = useState(false);
   const [employee360Data, setEmployee360Data] = useState({
+    counts: {},
     attendance: [],
     leaves: [],
     payroll: [],
@@ -70,7 +71,9 @@ export default function HREmployees() {
     certifications: [],
     documents: [],
     assets: [],
+    accessHistory: [],
     history: [],
+    transfers: [],
   });
 
   // Transfer & Role Change Form
@@ -285,38 +288,22 @@ export default function HREmployees() {
     setProfileLoading(true);
 
     try {
-      const [
-        attRes,
-        leaveRes,
-        payRes,
-        perfRes,
-        trainAssignRes,
-        trainCertRes,
-        docRes,
-        assetRes,
-        historyRes,
-      ] = await Promise.all([
-        apiClient.get('/attendance', { params: { user: emp._id } }).catch(() => ({ data: { data: [] } })),
-        apiClient.get('/leave-requests', { params: { user: emp._id } }).catch(() => ({ data: { data: [] } })),
-        apiClient.get('/payroll', { params: { user: emp._id } }).catch(() => ({ data: { data: [] } })),
-        apiClient.get('/performance', { params: { user: emp._id } }).catch(() => ({ data: { data: [] } })),
-        apiClient.get('/training/assignments', { params: { employee: emp._id } }).catch(() => ({ data: { data: [] } })),
-        apiClient.get('/training/certifications', { params: { employee: emp._id } }).catch(() => ({ data: { data: [] } })),
-        apiClient.get('/documents', { params: { owner: emp._id } }).catch(() => ({ data: { data: [] } })),
-        apiClient.get('/assets', { params: { assignedTo: emp._id } }).catch(() => ({ data: { data: [] } })),
-        apiClient.get(`/users/${emp._id}/history`).catch(() => ({ data: { data: emp.lifecycleHistory || [] } })),
-      ]);
-
+      const res = await apiClient.get(`/global-employees/${emp._id}/360`);
+      const payload = res.data?.data || {};
+      if (payload.user) setSelectedEmp(payload.user);
       setEmployee360Data({
-        attendance: attRes.data?.data || [],
-        leaves: leaveRes.data?.data || [],
-        payroll: payRes.data?.data || [],
-        performance: perfRes.data?.data || [],
-        trainingAssignments: trainAssignRes.data?.data || [],
-        certifications: trainCertRes.data?.data || [],
-        documents: docRes.data?.data || [],
-        assets: assetRes.data?.data || [],
-        history: historyRes.data?.data || emp.lifecycleHistory || [],
+        counts: payload.counts || {},
+        attendance: payload.attendance || [],
+        leaves: payload.leaves || [],
+        payroll: payload.payroll || [],
+        performance: payload.performance || [],
+        trainingAssignments: payload.training?.assignments || [],
+        certifications: payload.training?.certifications || [],
+        documents: payload.documents || [],
+        assets: payload.assets || [],
+        accessHistory: payload.accessHistory || [],
+        history: payload.history || emp.lifecycleHistory || [],
+        transfers: payload.transfers || [],
       });
     } catch (e) {
       console.error('Failed to load employee 360 profile data:', e);
@@ -579,7 +566,7 @@ export default function HREmployees() {
   };
 
   return (
-    <UserLayout pageTitle="Employee Management">
+    <Layout pageTitle="Employee Management">
       <div className="hr-emp-container">
         {/* Header */}
         <div className="hr-emp-header">
@@ -915,7 +902,7 @@ export default function HREmployees() {
                     <th>Reporting Manager</th>
                     <th>Work Location</th>
                     <th>Status</th>
-                    <th style={{ textAlign: 'center' }}>Actions</th>
+                    <th style={{ textAlign: 'center', minWidth: '240px', width: '240px' }}>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -980,14 +967,27 @@ export default function HREmployees() {
                             {statusLabel}
                           </span>
                         </td>
-                        <td>
+                        <td style={{ textAlign: 'center', whiteSpace: 'nowrap', minWidth: '240px', width: '240px' }}>
                           {/* Compact, Single-Row Horizontal Actions */}
-                          <div className="hr-emp-actions-row">
+                          <div
+                            className="hr-emp-actions-row"
+                            style={{
+                              display: 'inline-flex',
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              gap: '6px',
+                              flexWrap: 'nowrap',
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
                             <button
                               type="button"
                               className="hr-emp-action-btn view"
                               onClick={() => handleOpenView(emp)}
+                              data-tooltip="View 360° Profile"
                               title="View 360° Profile"
+                              style={{ flex: '0 0 auto', whiteSpace: 'nowrap' }}
                             >
                               360° Profile
                             </button>
@@ -995,7 +995,9 @@ export default function HREmployees() {
                               type="button"
                               className="hr-emp-action-btn transfer"
                               onClick={() => handleOpenTransfer(emp)}
+                              data-tooltip="Transfer or Promote"
                               title="Transfer or Promote"
+                              style={{ flex: '0 0 auto', whiteSpace: 'nowrap' }}
                             >
                               Transfer
                             </button>
@@ -1003,7 +1005,9 @@ export default function HREmployees() {
                               type="button"
                               className="hr-emp-action-btn status"
                               onClick={() => handleOpenStatus(emp)}
+                              data-tooltip="Update Status"
                               title="Update Status"
+                              style={{ flex: '0 0 auto', whiteSpace: 'nowrap' }}
                             >
                               Status
                             </button>
@@ -1011,7 +1015,9 @@ export default function HREmployees() {
                               type="button"
                               className="hr-emp-action-btn edit"
                               onClick={() => handleOpenEdit(emp)}
+                              data-tooltip="Quick Edit Profile"
                               title="Quick Edit Profile"
+                              style={{ flex: '0 0 auto', whiteSpace: 'nowrap' }}
                             >
                               Edit
                             </button>
@@ -1127,63 +1133,63 @@ export default function HREmployees() {
                   className={`hr-profile-tab ${activeProfileTab === 'attendance' ? 'active' : ''}`}
                   onClick={() => setActiveProfileTab('attendance')}
                 >
-                  Attendance ({employee360Data.attendance.length})
+                  Attendance ({employee360Data.counts?.attendance ?? employee360Data.attendance.length})
                 </button>
                 <button
                   type="button"
                   className={`hr-profile-tab ${activeProfileTab === 'leave' ? 'active' : ''}`}
                   onClick={() => setActiveProfileTab('leave')}
                 >
-                  Leaves ({employee360Data.leaves.length})
+                  Leaves ({employee360Data.counts?.leaves ?? employee360Data.leaves.length})
                 </button>
                 <button
                   type="button"
                   className={`hr-profile-tab ${activeProfileTab === 'payroll' ? 'active' : ''}`}
                   onClick={() => setActiveProfileTab('payroll')}
                 >
-                  Payroll ({employee360Data.payroll.length})
+                  Payroll ({employee360Data.counts?.payroll ?? employee360Data.payroll.length})
                 </button>
                 <button
                   type="button"
                   className={`hr-profile-tab ${activeProfileTab === 'performance' ? 'active' : ''}`}
                   onClick={() => setActiveProfileTab('performance')}
                 >
-                  Performance ({employee360Data.performance.length})
+                  Performance ({employee360Data.counts?.performance ?? employee360Data.performance.length})
                 </button>
                 <button
                   type="button"
                   className={`hr-profile-tab ${activeProfileTab === 'training' ? 'active' : ''}`}
                   onClick={() => setActiveProfileTab('training')}
                 >
-                  Training ({employee360Data.trainingAssignments.length + employee360Data.certifications.length})
+                  Training ({employee360Data.counts?.training ?? (employee360Data.trainingAssignments.length + employee360Data.certifications.length)})
                 </button>
                 <button
                   type="button"
                   className={`hr-profile-tab ${activeProfileTab === 'documents' ? 'active' : ''}`}
                   onClick={() => setActiveProfileTab('documents')}
                 >
-                  Documents ({employee360Data.documents.length})
+                  Documents ({employee360Data.counts?.documents ?? employee360Data.documents.length})
                 </button>
                 <button
                   type="button"
                   className={`hr-profile-tab ${activeProfileTab === 'assets' ? 'active' : ''}`}
                   onClick={() => setActiveProfileTab('assets')}
                 >
-                  Assets ({employee360Data.assets.length})
+                  Assets ({employee360Data.counts?.assets ?? employee360Data.assets.length})
                 </button>
                 <button
                   type="button"
                   className={`hr-profile-tab ${activeProfileTab === 'access' ? 'active' : ''}`}
                   onClick={() => setActiveProfileTab('access')}
                 >
-                  Access
+                  Access History ({employee360Data.counts?.accessHistory ?? employee360Data.accessHistory?.length ?? 0})
                 </button>
                 <button
                   type="button"
                   className={`hr-profile-tab ${activeProfileTab === 'history' ? 'active' : ''}`}
                   onClick={() => setActiveProfileTab('history')}
                 >
-                  History ({employee360Data.history.length})
+                  History ({employee360Data.counts?.history ?? employee360Data.history.length})
                 </button>
               </div>
 
@@ -1672,6 +1678,40 @@ export default function HREmployees() {
                               </strong>
                             </div>
                           </div>
+                        </div>
+
+                        <div className="hr-360-card" style={{ marginTop: '1rem' }}>
+                          <h4>Access Audit History ({employee360Data.accessHistory?.length || 0})</h4>
+                          {(!employee360Data.accessHistory || employee360Data.accessHistory.length === 0) ? (
+                            <p style={{ color: '#64748b', fontSize: '0.85rem', margin: '0.5rem 0 0' }}>
+                              No access audit events recorded for this employee.
+                            </p>
+                          ) : (
+                            <div className="hr-table-scroll" style={{ marginTop: '0.5rem' }}>
+                              <table className="hr-emp-table">
+                                <thead>
+                                  <tr>
+                                    <th>Action</th>
+                                    <th>Modules</th>
+                                    <th>Performed By</th>
+                                    <th>Reason</th>
+                                    <th>Date</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {employee360Data.accessHistory.map((audit) => (
+                                    <tr key={audit._id}>
+                                      <td><strong>{audit.action}</strong></td>
+                                      <td>{(audit.modules || []).join(', ') || audit.module || '—'}</td>
+                                      <td>{audit.performedByName || 'System'}</td>
+                                      <td>{audit.reason || '—'}</td>
+                                      <td>{formatDate(audit.createdAt)}</td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          )}
                         </div>
                       </div>
                     )}
@@ -2590,6 +2630,6 @@ export default function HREmployees() {
           document.body
         )}
       </div>
-    </UserLayout>
+    </Layout>
   );
 }

@@ -22,12 +22,18 @@ const formatCurrency = (val) => {
   return `₹${num.toLocaleString('en-IN')}`;
 };
 
-const OFFICIAL_DEPARTMENTS = ['HR', 'Finance', 'Business Development', 'Digital Marketing', 'Video Editor', 'Tech'];
+const OFFICIAL_DEPARTMENTS = ['HR', 'Finance', 'Business Development', 'Digital Marketing', 'Video Editor', 'Tech', 'IT'];
 
 export default function ResignationExit() {
   const { user } = useContext(AppContext);
   const location = useLocation();
-  const isHrOrAdmin = ['admin', 'super_admin'].includes(user?.role) || user?.department === 'HR';
+  const isHrOrAdmin = useMemo(() => {
+    const role = String(user?.role || '').trim().toLowerCase();
+    if (['admin', 'super_admin'].includes(role)) return true;
+    const dept = String(user?.department || user?.jobDetails?.department || '').trim().toUpperCase();
+    return ['HR', 'HUMAN RESOURCES', 'HUMAN RESOURCE', 'HR DEPARTMENT', 'HR & ADMIN', 'PEOPLE & HR'].includes(dept) ||
+      String(user?.rbacRoleKey || '').trim().toLowerCase().includes('hr');
+  }, [user]);
 
   const [resignations, setResignations] = useState([]);
   const [employees, setEmployees] = useState([]);
@@ -49,7 +55,7 @@ export default function ResignationExit() {
   const [success, setSuccess] = useState('');
 
   // 9 Workflow Tabs: 'onboarding' | 'requests' | 'notice' | 'offboarding' | 'clearance' | 'interview' | 'settlement' | 'history' | 'access'
-  const [activeTab, setActiveTab] = useState('onboarding');
+  const [activeTab, setActiveTab] = useState(isHrOrAdmin ? 'onboarding' : 'requests');
   const [accessSearch, setAccessSearch] = useState('');
 
   // ── Onboarding System State (DYNAMIC & ATLAS BACKED) ─────────────────
@@ -197,8 +203,8 @@ export default function ResignationExit() {
     try {
       const [resRes, sumRes, empRes] = await Promise.all([
         apiClient.get('/resignation'),
-        apiClient.get('/resignation/summary').catch(() => ({ data: { data: null } })),
-        apiClient.get('/users').catch(() => ({ data: { data: [] } })),
+        isHrOrAdmin ? apiClient.get('/resignation/summary').catch(() => ({ data: { data: null } })) : Promise.resolve({ data: { data: null } }),
+        isHrOrAdmin ? apiClient.get('/users').catch(() => ({ data: { data: [] } })) : Promise.resolve({ data: { data: [] } }),
       ]);
 
       const records = resRes.data?.data || [];
@@ -255,7 +261,7 @@ export default function ResignationExit() {
 
       const [listRes, sumRes] = await Promise.all([
         apiClient.get('/onboarding', { params }),
-        apiClient.get('/onboarding/summary').catch(() => ({ data: { data: {} } })),
+        isHrOrAdmin ? apiClient.get('/onboarding/summary').catch(() => ({ data: { data: {} } })) : Promise.resolve({ data: { data: {} } }),
       ]);
       setOnboardingList(listRes.data?.data || []);
       if (sumRes.data?.data) {
@@ -328,7 +334,7 @@ export default function ResignationExit() {
         emergencyContact: {
           name: startOnboardingForm.emergencyContactName,
           phone: startOnboardingForm.emergencyContactPhone,
-          relation: startOnboardingForm.emergencyContactRelation,
+          relationship: startOnboardingForm.emergencyContactRelation,
         },
         notes: startOnboardingForm.notes,
       });
@@ -359,7 +365,8 @@ export default function ResignationExit() {
     const nextStatus = currentStatus === 'Completed' ? 'Pending' : currentStatus === 'In Progress' ? 'Completed' : 'Completed';
     setChecklistUpdateLoading(true);
     try {
-      const res = await apiClient.patch(`/onboarding/${selectedOnboarding._id}/checklist/${itemId}`, {
+      const res = await apiClient.patch(`/onboarding/${selectedOnboarding._id}/checklist`, {
+        itemId,
         status: nextStatus,
         completedAt: nextStatus === 'Completed' ? new Date() : undefined,
       });

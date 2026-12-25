@@ -206,7 +206,7 @@ export default function UserDashboard() {
       can('communications', 'calendar', 'view') ? apiClient.get('/calendar') : null,
       can('communications', 'announcements', 'view') ? apiClient.get('/announcements', { params: { limit: 5 } }) : null,
       can('communications', 'notifications', 'view') ? apiClient.get('/notifications') : null,
-      apiClient.get('/invoices'),
+      can('finance', 'invoices', 'view') ? apiClient.get('/invoices') : null,
       can('hrms', 'attendance', 'view') ? apiClient.get('/attendance', { params: { date: todayStr } }) : null,
     ].map((req) => req || Promise.resolve({ data: { data: [] } }));
 
@@ -215,8 +215,16 @@ export default function UserDashboard() {
       const resData = result.value.data;
       if (!resData) return [];
       if (Array.isArray(resData)) return resData;
-      if (Array.isArray(resData.data)) return resData.data;
-      // Fallbacks in case API maps to keys like { tasks: [...] }
+      const payload = resData.data;
+      if (Array.isArray(payload)) return payload;
+      if (payload && typeof payload === 'object') {
+        if (Array.isArray(payload.tasks)) return payload.tasks;
+        if (Array.isArray(payload.projects)) return payload.projects;
+        if (Array.isArray(payload.clients)) return payload.clients;
+        if (Array.isArray(payload.leads)) return payload.leads;
+        if (Array.isArray(payload.records)) return payload.records;
+        if (Array.isArray(payload.items)) return payload.items;
+      }
       if (Array.isArray(resData.tasks)) return resData.tasks;
       if (Array.isArray(resData.projects)) return resData.projects;
       if (Array.isArray(resData.clients)) return resData.clients;
@@ -258,8 +266,8 @@ export default function UserDashboard() {
 
   // Helper to filter records to ONLY those belonging to the current user
   const isMyRecord = (r) => {
-    if (!user || !user._id) return false;
-    const uid = String(user._id);
+    const uid = String(user?._id || user?.userId || '');
+    if (!uid) return false;
     const matchesId = (field) => {
       if (!field) return false;
       if (Array.isArray(field)) return field.some(f => String(f._id || f) === uid);
@@ -396,7 +404,20 @@ export default function UserDashboard() {
             {/* ── Existing 4 Summary Stat Cards (compact) ─────────── */}
             <section className="stats-grid">
               {stats.map((stat) => (
-                <article key={stat.title} className={`stat-card ${stat.tone}`}>
+                <article
+                  key={stat.title}
+                  className={`stat-card ${stat.tone}`}
+                  onClick={() => stat.path && navigate(stat.path)}
+                  role={stat.path ? 'button' : undefined}
+                  tabIndex={stat.path ? 0 : undefined}
+                  onKeyDown={(e) => {
+                    if (stat.path && (e.key === 'Enter' || e.key === ' ')) {
+                      e.preventDefault();
+                      navigate(stat.path);
+                    }
+                  }}
+                  style={{ cursor: stat.path ? 'pointer' : 'default' }}
+                >
                   <div className="stat-content">
                     <div className="stat-body">
                       <span>{stat.title}</span>
@@ -414,7 +435,7 @@ export default function UserDashboard() {
             <section className="ud-features-section">
               <h3 className="ud-section-title">Main Features</h3>
               <div className="ud-features-grid">
-                {FEATURE_CARDS.map((card) => {
+                {FEATURE_CARDS.filter((card) => card.id !== 'budget' || can('finance', 'invoices', 'view')).map((card) => {
                   if (card.id === 'task-completion') {
                     if (loading) {
                       return (

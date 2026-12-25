@@ -1,35 +1,103 @@
+/* ══════════════════════════════════════════════════════════
+   Admin Settings — Modern Enterprise SaaS Styling
+══════════════════════════════════════════════════════════ */
+
+@keyframes adminSettingsCardEntrance {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 .settings-grid {
   display: grid;
-  gap: 1rem;
+  gap: 1.25rem;
+  max-width: 900px;
 }
 
 .settings-card {
+  background: #ffffff;
+  border-radius: 14px;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
   display: flex;
   align-items: center;
-  gap: 1rem;
-  padding: 1rem;
+  gap: 1.25rem;
+  padding: 1.25rem 1.5rem;
+  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  animation: adminSettingsCardEntrance 0.35s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.settings-grid .settings-card:nth-child(1) { animation-delay: 0.04s; }
+.settings-grid .settings-card:nth-child(2) { animation-delay: 0.08s; }
+.settings-grid .settings-card:nth-child(3) { animation-delay: 0.12s; }
+.settings-grid .settings-card:nth-child(4) { animation-delay: 0.16s; }
+
+.settings-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 16px -4px rgba(15, 23, 42, 0.08), 0 2px 4px -2px rgba(15, 23, 42, 0.03);
+  border-color: #cbd5e1;
 }
 
 .settings-icon {
   font-size: 2rem;
-  min-width: 3rem;
-  text-align: center;
+  min-width: 3.25rem;
+  height: 3.25rem;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.2s ease;
+}
+
+.settings-card:hover .settings-icon {
+  transform: scale(1.08);
 }
 
 .settings-card h3 {
   margin: 0 0 0.3rem;
   font-size: 1.05rem;
+  font-weight: 700;
+  color: #0f172a;
 }
 
 .settings-card p {
   margin: 0;
-  color: #475569;
-  font-size: 0.82rem;
-  line-height: 1.6;
+  color: #64748b;
+  font-size: 0.85rem;
+  line-height: 1.55;
 }
 
 .settings-card button {
   margin-left: auto;
+  background: #ffffff;
+  color: #334155;
+  border: 1px solid #cbd5e1;
+  padding: 0.55rem 1.15rem;
+  border-radius: 8px;
+  font-weight: 600;
+  font-size: 0.85rem;
+  cursor: pointer;
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  white-space: nowrap;
+}
+
+.settings-card button:hover {
+  background: #ea580c;
+  color: #ffffff;
+  border-color: #ea580c;
+  box-shadow: 0 4px 10px rgba(234, 88, 12, 0.25);
+  transform: translateY(-1px);
+}
+
+.settings-card button:active {
+  transform: scale(0.98);
 }
 
 @media (max-width: 760px) {
@@ -41,5 +109,16 @@
   .settings-card button {
     margin-left: 0;
     width: 100%;
+    text-align: center;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .settings-card,
+  .settings-icon,
+  .settings-card button {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
   }
 }

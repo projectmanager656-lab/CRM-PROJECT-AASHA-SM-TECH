@@ -60,10 +60,17 @@ const STANDARD_POLICY = {
   Unpaid: 0,
 };
 
-const OFFICIAL_DEPARTMENTS = ['Tech', 'Finance', 'Business Development', 'Digital Marketing', 'Video Editor', 'HR'];
+const OFFICIAL_DEPARTMENTS = ['Tech', 'Finance', 'Business Development', 'Digital Marketing', 'Video Editor', 'HR', 'IT'];
 
-export default function LeaveRequests() {
+export default function LeaveRequests({ Layout = UserLayout }) {
   const { user } = useContext(AppContext);
+  const isHrOrAdmin = useMemo(() => {
+    const role = String(user?.role || '').trim().toLowerCase();
+    if (['admin', 'super_admin'].includes(role)) return true;
+    const dept = String(user?.department || user?.jobDetails?.department || '').trim().toUpperCase();
+    return ['HR', 'HUMAN RESOURCES', 'HUMAN RESOURCE', 'HR DEPARTMENT', 'HR & ADMIN', 'PEOPLE & HR'].includes(dept) ||
+      String(user?.rbacRoleKey || '').trim().toLowerCase().includes('hr');
+  }, [user]);
 
   const [requests, setRequests] = useState([]);
   const [employees, setEmployees] = useState([]);
@@ -135,21 +142,37 @@ export default function LeaveRequests() {
     try {
       const [leaveRes, userRes] = await Promise.all([
         apiClient.get('/leave-requests'),
-        apiClient.get('/users').catch(() => ({ data: { data: [] } })),
+        isHrOrAdmin ? apiClient.get('/users').catch(() => ({ data: { data: [] } })) : Promise.resolve({ data: { data: user ? [user] : [] } }),
       ]);
 
-      const leaveData = leaveRes.data?.data || [];
+      const leaveData = Array.isArray(leaveRes.data?.data)
+        ? leaveRes.data.data
+        : Array.isArray(leaveRes.data)
+          ? leaveRes.data
+          : [];
       setRequests(leaveData);
 
-      const allUsers = (userRes.data?.data || []).filter(
-        (u) => u.role === 'employee' && u.isActive !== false && u.employmentStatus !== 'Exited' && u.employmentStatus !== 'Terminated'
+      const rawUsers = Array.isArray(userRes.data?.data)
+        ? userRes.data.data
+        : Array.isArray(userRes.data)
+          ? userRes.data
+          : [];
+      const allUsers = rawUsers.filter(
+        (u) => u && u.role === 'employee' && u.isActive !== false && u.employmentStatus !== 'Exited' && u.employmentStatus !== 'Terminated'
       );
       setEmployees(allUsers);
       if (allUsers.length > 0 && !selectedBalanceEmpId) {
         setSelectedBalanceEmpId(allUsers[0]._id);
       }
+      setError('');
     } catch (e) {
-      setError(e.response?.data?.message || 'Unable to load leave records.');
+      console.warn('Error loading leave records:', e.message || e);
+      setError(
+        e.response?.data?.message ||
+        (e.code === 'ECONNABORTED'
+          ? 'Connection timed out. Please check your network and retry.'
+          : 'Unable to connect to the backend server or load leave records.')
+      );
     } finally {
       setLoading(false);
     }
@@ -175,9 +198,15 @@ export default function LeaveRequests() {
 
   // 1. Dynamic KPI Counts directly from real database records
   const kpiStats = useMemo(() => {
-    const pendingCount = requests.filter((r) => r.status === 'Pending').length;
-    const approvedCount = requests.filter((r) => r.status === 'Approved').length;
-    const rejectedCount = requests.filter((r) => r.status === 'Rejected').length;
+    if (loading) {
+      return { pendingCount: '...', approvedCount: '...', rejectedCount: '...', totalCount: '...' };
+    }
+    if (error) {
+      return { pendingCount: '—', approvedCount: '—', rejectedCount: '—', totalCount: '—' };
+    }
+    const pendingCount = requests.filter((r) => r?.status === 'Pending').length;
+    const approvedCount = requests.filter((r) => r?.status === 'Approved').length;
+    const rejectedCount = requests.filter((r) => r?.status === 'Rejected').length;
     const totalCount = requests.length;
 
     return {
@@ -186,7 +215,7 @@ export default function LeaveRequests() {
       rejectedCount,
       totalCount,
     };
-  }, [requests]);
+  }, [requests, loading, error]);
 
   // 2. Filtered Leave Requests
   const filteredRequests = useMemo(() => {
@@ -377,6 +406,25 @@ export default function LeaveRequests() {
     }
   };
 
+  const handleCancelLeave = async (req) => {
+    if (!req?._id) return;
+    if (!window.confirm('Cancel this pending leave request?')) return;
+    setSubmitting(true);
+    setError('');
+    try {
+      await apiClient.delete(`/leave-requests/${req._id}`);
+      setSuccess('Leave request cancelled.');
+      if (showDetailModal && selectedRequest?._id === req._id) {
+        setShowDetailModal(false);
+      }
+      await loadData();
+    } catch (e) {
+      setError(e.response?.data?.message || 'Failed to cancel leave request.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const handleClearFilters = () => {
     setSearch('');
     setSelectedDept('All');
@@ -525,7 +573,7 @@ export default function LeaveRequests() {
   const calMonthTitle = calCurrentDate.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
 
   return (
-    <UserLayout pageTitle="Leave Management">
+    <Layout pageTitle="Leave Management">
       <div className="leave-container">
         {/* Header */}
         <div className="leave-header">
@@ -601,7 +649,19 @@ export default function LeaveRequests() {
         </div>
 
         {/* Alerts */}
-        {error && <div style={{ background: '#FEE2E2', color: '#B91C1C', padding: '0.75rem 1rem', borderRadius: '8px', marginBottom: '1rem', fontSize: '0.875rem' }}>{error}</div>}
+        {error && (
+          <div style={{ background: '#FEE2E2', color: '#B91C1C', padding: '0.75rem 1rem', borderRadius: '8px', marginBottom: '1rem', fontSize: '0.875rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span>{error}</span>
+            <button
+              type="button"
+              onClick={() => setError('')}
+              style={{ background: 'none', border: 'none', color: '#B91C1C', cursor: 'pointer', fontWeight: 'bold', fontSize: '1.1rem', padding: '0 4px', lineHeight: 1 }}
+              aria-label="Dismiss error"
+            >
+              &times;
+            </button>
+          </div>
+        )}
         {success && <div style={{ background: '#DCFCE7', color: '#15803D', padding: '0.75rem 1rem', borderRadius: '8px', marginBottom: '1rem', fontSize: '0.875rem' }}>{success}</div>}
 
         {/* Workspace Navigation Tabs */}
@@ -621,20 +681,24 @@ export default function LeaveRequests() {
             >
               Leave Calendar
             </button>
-            <button
-              type="button"
-              className={`leave-tab-btn ${activeTab === 'balances' ? 'active' : ''}`}
-              onClick={() => setActiveTab('balances')}
-            >
-              Leave Balances
-            </button>
-            <button
-              type="button"
-              className={`leave-tab-btn ${activeTab === 'departments' ? 'active' : ''}`}
-              onClick={() => setActiveTab('departments')}
-            >
-              Department Overview
-            </button>
+            {isHrOrAdmin && (
+              <>
+                <button
+                  type="button"
+                  className={`leave-tab-btn ${activeTab === 'balances' ? 'active' : ''}`}
+                  onClick={() => setActiveTab('balances')}
+                >
+                  Leave Balances
+                </button>
+                <button
+                  type="button"
+                  className={`leave-tab-btn ${activeTab === 'departments' ? 'active' : ''}`}
+                  onClick={() => setActiveTab('departments')}
+                >
+                  Department Overview
+                </button>
+              </>
+            )}
             <button
               type="button"
               className={`leave-tab-btn ${activeTab === 'policy' ? 'active' : ''}`}
@@ -664,12 +728,14 @@ export default function LeaveRequests() {
                 />
               </div>
 
-              <select className="leave-filter-select" value={selectedDept} onChange={(e) => setSelectedDept(e.target.value)}>
-                <option value="All">All Departments</option>
-                {OFFICIAL_DEPARTMENTS.map((d) => (
-                  <option key={d} value={d}>{d}</option>
-                ))}
-              </select>
+              {isHrOrAdmin && (
+                <select className="leave-filter-select" value={selectedDept} onChange={(e) => setSelectedDept(e.target.value)}>
+                  <option value="All">All Departments</option>
+                  {OFFICIAL_DEPARTMENTS.map((d) => (
+                    <option key={d} value={d}>{d}</option>
+                  ))}
+                </select>
+              )}
 
               <select className="leave-filter-select" value={selectedStatus} onChange={(e) => setSelectedStatus(e.target.value)}>
                 <option value="All">All Statuses</option>
@@ -706,7 +772,27 @@ export default function LeaveRequests() {
             {/* Leave Requests Table */}
             <div className="leave-table-card">
               {loading ? (
-                <div style={{ padding: '3.5rem', textAlign: 'center', color: '#64748b' }}>Loading leave requests...</div>
+                <div style={{ padding: '3.5rem', textAlign: 'center', color: '#64748b' }}>
+                  <div style={{ fontSize: '1.75rem', marginBottom: '0.5rem' }}>⏳</div>
+                  <strong>Loading leave requests...</strong>
+                  <p style={{ fontSize: '0.85rem', color: '#94a3b8', margin: '0.25rem 0 0 0' }}>Fetching records from backend...</p>
+                </div>
+              ) : error ? (
+                <div style={{ padding: '3rem', textAlign: 'center', color: '#b91c1c' }}>
+                  <div style={{ fontSize: '2.5rem', marginBottom: '0.5rem' }}>⚠️</div>
+                  <strong style={{ fontSize: '1.05rem', color: '#b91c1c' }}>Failed to load leave records</strong>
+                  <p style={{ fontSize: '0.875rem', color: '#64748b', maxWidth: '440px', margin: '0.35rem auto 1.25rem' }}>
+                    {error}
+                  </p>
+                  <button
+                    type="button"
+                    className="leave-primary-btn"
+                    style={{ display: 'inline-flex', margin: '0 auto', padding: '0.55rem 1.25rem', fontSize: '0.875rem' }}
+                    onClick={loadData}
+                  >
+                    Retry Connection
+                  </button>
+                </div>
               ) : filteredRequests.length === 0 ? (
                 <div style={{ padding: '3.5rem', textAlign: 'center', color: '#64748b' }}>
                   <div style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>🏖️</div>
@@ -780,20 +866,25 @@ export default function LeaveRequests() {
                                 {r.status}
                               </span>
                             </td>
-                            <td>
-                              <div className="leave-actions-wrap">
-                                <button type="button" className="leave-btn-sm view" onClick={() => handleOpenDetail(r)}>
+                            <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
+                              <div className="leave-actions-wrap" style={{ display: 'inline-flex', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: '6px', flexWrap: 'nowrap' }}>
+                                <button type="button" className="leave-btn-sm view" onClick={() => handleOpenDetail(r)} data-tooltip="View Details">
                                   View
                                 </button>
-                                {(r.status || '').toLowerCase() === 'pending' && (
+                                {(r.status || '').toLowerCase() === 'pending' && isHrOrAdmin && (
                                   <>
-                                    <button type="button" className="leave-btn-sm approve" onClick={() => handleOpenApprove(r)}>
+                                    <button type="button" className="leave-btn-sm approve" onClick={() => handleOpenApprove(r)} data-tooltip="Approve Leave">
                                       Approve
                                     </button>
-                                    <button type="button" className="leave-btn-sm reject" onClick={() => handleOpenReject(r)}>
+                                    <button type="button" className="leave-btn-sm reject" onClick={() => handleOpenReject(r)} data-tooltip="Reject Leave">
                                       Reject
                                     </button>
                                   </>
+                                )}
+                                {(r.status || '').toLowerCase() === 'pending' && String(r.user?._id || r.user || '') === String(user?._id || user?.userId || '') && (
+                                  <button type="button" className="leave-btn-sm reject" onClick={() => handleCancelLeave(r)} disabled={submitting} data-tooltip="Cancel Leave Request">
+                                    Cancel
+                                  </button>
                                 )}
                               </div>
                             </td>
@@ -1591,6 +1682,6 @@ export default function LeaveRequests() {
           </div>
         )}
       </div>
-    </UserLayout>
+    </Layout>
   );
 }

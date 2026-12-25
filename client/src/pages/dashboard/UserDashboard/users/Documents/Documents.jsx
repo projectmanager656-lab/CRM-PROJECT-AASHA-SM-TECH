@@ -1,5 +1,6 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useContext } from 'react';
 import apiClient from '../../../../../services/apiClient';
+import { AppContext } from '../../../../../context/AppContext';
 import UserLayout from '../components/UserLayout';
 import './Documents.css';
 
@@ -59,7 +60,16 @@ const getExpiryClassification = (expiryDate) => {
   return { label: 'Valid', status: 'valid', className: 'expiry-valid' };
 };
 
-export default function Documents() {
+export default function Documents({ Layout = UserLayout }) {
+  const { user } = useContext(AppContext);
+  const isHrOrAdmin = useMemo(() => {
+    const role = String(user?.role || '').trim().toLowerCase();
+    if (['admin', 'super_admin'].includes(role)) return true;
+    const dept = String(user?.department || user?.jobDetails?.department || '').trim().toUpperCase();
+    return ['HR', 'HUMAN RESOURCES', 'HUMAN RESOURCE', 'HR DEPARTMENT', 'HR & ADMIN', 'PEOPLE & HR'].includes(dept) ||
+      String(user?.rbacRoleKey || '').trim().toLowerCase().includes('hr');
+  }, [user]);
+
   // Data States
   const [documents, setDocuments] = useState([]);
   const [employees, setEmployees] = useState([]);
@@ -171,8 +181,8 @@ export default function Documents() {
         activeTab === 'repository' && repoSelectedEmployeeId
           ? repoSelectedEmployeeId
           : selectedOwner !== 'All'
-          ? selectedOwner
-          : undefined;
+            ? selectedOwner
+            : undefined;
 
       const [docsRes, sumRes, empRes, deptRes] = await Promise.all([
         apiClient.get('/documents', {
@@ -189,8 +199,8 @@ export default function Documents() {
           },
         }),
         apiClient.get('/documents/summary').catch(() => ({ data: { data: null } })),
-        apiClient.get('/users').catch(() => ({ data: { data: [] } })),
-        apiClient.get('/departments').catch(() => apiClient.get('/admin/departments')).catch(() => ({ data: { data: [] } })),
+        isHrOrAdmin ? apiClient.get('/users').catch(() => ({ data: { data: [] } })) : Promise.resolve({ data: { data: user ? [user] : [] } }),
+        isHrOrAdmin ? apiClient.get('/departments').catch(() => apiClient.get('/admin/departments')).catch(() => ({ data: { data: [] } })) : Promise.resolve({ data: { data: [] } }),
       ]);
 
       const fetchedDocs = docsRes.data?.data?.documents || [];
@@ -246,6 +256,9 @@ export default function Documents() {
 
   // Load secondary tab data when switching to specialized tabs
   const loadTabSpecificData = useCallback(async (tabKey) => {
+    if (!isHrOrAdmin && ['requirements', 'missing', 'history', 'repository'].includes(tabKey)) {
+      return;
+    }
     if (tabKey === 'requirements') {
       setTabLoading(true);
       try {
@@ -325,7 +338,8 @@ export default function Documents() {
   const handleOpenUpload = (targetEmployeeId = null) => {
     setError('');
     setSuccess('');
-    const defaultOwner = targetEmployeeId || (employees.length > 0 ? employees[0]._id : '');
+    const selfId = user?._id || user?.userId || '';
+    const defaultOwner = targetEmployeeId || (isHrOrAdmin ? (employees.length > 0 ? employees[0]._id : selfId) : selfId);
     setUploadForm({
       owner: defaultOwner,
       name: '',
@@ -611,7 +625,7 @@ export default function Documents() {
   };
 
   return (
-    <UserLayout pageTitle="Document Management">
+    <Layout pageTitle="Document Management">
       <div className="doc-container">
         {/* ─── Top Header Section ─── */}
         <div className="doc-header-area">
@@ -620,12 +634,14 @@ export default function Documents() {
             <p>Secure employee document repository, verification workflows, compliance tracking, and audit history.</p>
           </div>
           <div className="doc-header-actions">
-            <button type="button" className="doc-secondary-btn" onClick={handleExportCSV} title="Export CSV Report">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" />
-              </svg>
-              Export CSV
-            </button>
+            {isHrOrAdmin && (
+              <button type="button" className="doc-secondary-btn" onClick={handleExportCSV} title="Export CSV Report">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" />
+                </svg>
+                Export CSV
+              </button>
+            )}
             <button type="button" className="doc-secondary-btn" onClick={loadDocuments} title="Refresh Records">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                 <path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67" />
@@ -760,9 +776,11 @@ export default function Documents() {
               All Documents
               <span className="doc-tab-badge">{summary.totalDocuments}</span>
             </button>
-            <button type="button" className={`doc-tab-btn ${activeTab === 'repository' ? 'active' : ''}`} onClick={() => handleTabChange('repository')}>
-              Employee Repository
-            </button>
+            {isHrOrAdmin && (
+              <button type="button" className={`doc-tab-btn ${activeTab === 'repository' ? 'active' : ''}`} onClick={() => handleTabChange('repository')}>
+                Employee Repository
+              </button>
+            )}
             <button type="button" className={`doc-tab-btn ${activeTab === 'pending' ? 'active' : ''}`} onClick={() => handleTabChange('pending')}>
               Pending Verification
               <span className="doc-tab-badge amber">{summary.pendingVerification}</span>
@@ -775,18 +793,24 @@ export default function Documents() {
               Expired
               <span className="doc-tab-badge red">{summary.expiredDocuments}</span>
             </button>
-            <button type="button" className={`doc-tab-btn ${activeTab === 'missing' ? 'active' : ''}`} onClick={() => handleTabChange('missing')}>
-              Missing Documents
-            </button>
+            {isHrOrAdmin && (
+              <button type="button" className={`doc-tab-btn ${activeTab === 'missing' ? 'active' : ''}`} onClick={() => handleTabChange('missing')}>
+                Missing Documents
+              </button>
+            )}
             <button type="button" className={`doc-tab-btn ${activeTab === 'categories' ? 'active' : ''}`} onClick={() => handleTabChange('categories')}>
               Document Categories
             </button>
-            <button type="button" className={`doc-tab-btn ${activeTab === 'requirements' ? 'active' : ''}`} onClick={() => handleTabChange('requirements')}>
-              Document Requirements
-            </button>
-            <button type="button" className={`doc-tab-btn ${activeTab === 'history' ? 'active' : ''}`} onClick={() => handleTabChange('history')}>
-              Document History
-            </button>
+            {isHrOrAdmin && (
+              <>
+                <button type="button" className={`doc-tab-btn ${activeTab === 'requirements' ? 'active' : ''}`} onClick={() => handleTabChange('requirements')}>
+                  Document Requirements
+                </button>
+                <button type="button" className={`doc-tab-btn ${activeTab === 'history' ? 'active' : ''}`} onClick={() => handleTabChange('history')}>
+                  Document History
+                </button>
+              </>
+            )}
           </div>
         </div>
 
@@ -810,16 +834,18 @@ export default function Documents() {
               </div>
 
               {/* Department Filter (Dynamic from MongoDB) */}
-              <select
-                className="doc-filter-select"
-                value={selectedDept}
-                onChange={(e) => { setSelectedDept(e.target.value); setCurrentPage(1); }}
-              >
-                <option value="All">All Departments</option>
-                {departments.map((dept) => (
-                  <option key={dept} value={dept}>{dept}</option>
-                ))}
-              </select>
+              {isHrOrAdmin && (
+                <select
+                  className="doc-filter-select"
+                  value={selectedDept}
+                  onChange={(e) => { setSelectedDept(e.target.value); setCurrentPage(1); }}
+                >
+                  <option value="All">All Departments</option>
+                  {departments.map((dept) => (
+                    <option key={dept} value={dept}>{dept}</option>
+                  ))}
+                </select>
+              )}
 
               {/* Category Filter */}
               <select
@@ -991,7 +1017,7 @@ export default function Documents() {
                                 <button type="button" className="doc-btn-sm view" onClick={() => handleOpenViewer(doc)} title="View Document Preview">
                                   View
                                 </button>
-                                {['Pending', 'Pending Verification', 'Under Review'].includes(doc.status) && (
+                                {isHrOrAdmin && ['Pending', 'Pending Verification', 'Under Review'].includes(doc.status) && (
                                   <>
                                     <button type="button" className="doc-btn-sm verify" onClick={() => handleVerifyDoc(doc)} title="Verify Document">
                                       Verify
@@ -1372,27 +1398,29 @@ export default function Documents() {
 
               <form onSubmit={handleSaveUpload} className="doc-modal-form">
                 {/* Employee Selector */}
-                <div className="doc-form-group">
-                  <label>Assigned Employee <span className="req">*</span></label>
-                  <select
-                    className="doc-input"
-                    value={uploadForm.owner}
-                    onChange={(e) => setUploadForm({ ...uploadForm, owner: e.target.value })}
-                    required
-                  >
-                    <option value="" disabled>Select Employee</option>
-                    {employees.map((emp) => {
-                      const name = emp.personalInfo?.fullName || `${emp.firstName || ''} ${emp.lastName || ''}`.trim() || emp.email;
-                      const id = emp.jobDetails?.employeeId || `EMP-${String(emp._id).slice(-5).toUpperCase()}`;
-                      const dept = emp.jobDetails?.department || emp.department || '—';
-                      return (
-                        <option key={emp._id} value={emp._id}>
-                          {name} ({id}) — {dept}
-                        </option>
-                      );
-                    })}
-                  </select>
-                </div>
+                {isHrOrAdmin && (
+                  <div className="doc-form-group">
+                    <label>Assigned Employee <span className="req">*</span></label>
+                    <select
+                      className="doc-input"
+                      value={uploadForm.owner}
+                      onChange={(e) => setUploadForm({ ...uploadForm, owner: e.target.value })}
+                      required
+                    >
+                      <option value="" disabled>Select Employee</option>
+                      {employees.map((emp) => {
+                        const name = emp.personalInfo?.fullName || `${emp.firstName || ''} ${emp.lastName || ''}`.trim() || emp.email;
+                        const id = emp.jobDetails?.employeeId || `EMP-${String(emp._id).slice(-5).toUpperCase()}`;
+                        const dept = emp.jobDetails?.department || emp.department || '—';
+                        return (
+                          <option key={emp._id} value={emp._id}>
+                            {name} ({id}) — {dept}
+                          </option>
+                        );
+                      })}
+                    </select>
+                  </div>
+                )}
 
                 {/* Auto-filled Department */}
                 {selectedUploadEmployee && (
@@ -1548,7 +1576,7 @@ export default function Documents() {
                   <span className="doc-zoom-text">{Math.round(viewerZoom * 100)}%</span>
                   <button type="button" className="doc-control-btn" onClick={() => setViewerZoom((z) => Math.min(2.5, z + 0.25))} title="Zoom In">+</button>
                   <button type="button" className="doc-secondary-btn" onClick={() => handleDownload(activeDoc, true)} title="Download File">Download</button>
-                  {['Pending', 'Pending Verification', 'Under Review'].includes(activeDoc.status) && (
+                  {isHrOrAdmin && ['Pending', 'Pending Verification', 'Under Review'].includes(activeDoc.status) && (
                     <>
                       <button type="button" className="doc-primary-btn" onClick={() => handleVerifyDoc(activeDoc)}>Verify</button>
                       <button type="button" className="doc-danger-btn" onClick={() => handleOpenReject(activeDoc)}>Reject</button>
@@ -1766,6 +1794,6 @@ export default function Documents() {
           </div>
         )}
       </div>
-    </UserLayout>
+    </Layout>
   );
 }

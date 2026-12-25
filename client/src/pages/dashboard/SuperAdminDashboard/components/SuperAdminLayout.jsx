@@ -24,7 +24,7 @@ export default function SuperAdminLayout({ children, pageTitle }) {
     <div className="superadmin-layout-shell">
       <SuperAdminSidebar user={user} onLogout={handleOpenLogoutModal} />
       <main className="superadmin-main-panel">
-        <SuperAdminNavbar user={user} title={pageTitle} />
+        <SuperAdminNavbar user={user} title={pageTitle} onLogout={handleOpenLogoutModal} />
         <div className="superadmin-page-body">{children}</div>
       </main>
 

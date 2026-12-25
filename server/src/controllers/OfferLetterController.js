@@ -516,16 +516,18 @@ export const OfferLetterController = {
       return res.json(successResponse({ offer, user: existingUser }, 'Candidate linked to existing employee record'));
     }
 
-    const nameParts = candidate.name.split(' ');
+    const nameParts = String(candidate.name || '').trim().split(/\s+/);
     const firstName = nameParts[0] || 'Employee';
+    const lastName = nameParts.slice(1).join(' ');
     const rawDept = offer.department || candidate.department || 'Tech';
-    const validDepts = ['HR', 'Finance', 'Business Development', 'Digital Marketing', 'Video Editor', 'Tech'];
+    const validDepts = ['HR', 'Finance', 'Business Development', 'Digital Marketing', 'Video Editor', 'Tech', 'IT'];
     let department = 'Tech';
     if (validDepts.includes(rawDept)) {
       department = rawDept;
     } else {
       const lower = rawDept.toLowerCase();
-      if (lower.includes('tech') || lower.includes('eng') || lower.includes('dev') || lower.includes('software')) department = 'Tech';
+      if (lower.includes('it') || lower.includes('information tech')) department = 'IT';
+      else if (lower.includes('tech') || lower.includes('eng') || lower.includes('dev') || lower.includes('software')) department = 'Tech';
       else if (lower.includes('hr') || lower.includes('people') || lower.includes('talent')) department = 'HR';
       else if (lower.includes('fin') || lower.includes('acc')) department = 'Finance';
       else if (lower.includes('market') || lower.includes('seo')) department = 'Digital Marketing';

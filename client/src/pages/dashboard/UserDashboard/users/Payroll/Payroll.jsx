@@ -100,6 +100,7 @@ const getEmployeeId = (u) => {
 export default function Payroll() {
   const { user } = useContext(AppContext);
   const isHR = ['admin', 'super_admin'].includes(user?.role) || user?.department === 'HR' || user?.role === 'finance' || user?.department === 'Finance';
+  const isFinanceOrAdmin = ['admin', 'super_admin'].includes(user?.role) || String(user?.department || '').trim().toLowerCase() === 'finance';
 
   // Data States
   const [payrollRecords, setPayrollRecords] = useState([]);
@@ -275,17 +276,46 @@ export default function Payroll() {
     paymentDate: e.paymentStatus === 'Paid' ? (e.expenseDate ? new Date(e.expenseDate).toISOString().slice(0, 10) : null) : null,
   });
 
+  const mapAdvanceDoc = (adv) => {
+    const amount = Number(adv.approvedAmount || adv.requestedAmount || 0);
+    const deducted = Number(adv.recoveredAmount || 0);
+    const balance = adv.balanceOutstanding !== undefined
+      ? Number(adv.balanceOutstanding)
+      : Math.max(0, amount - deducted);
+    const normalizedStatus = ['Completed', 'Closed', 'Repaid'].includes(adv.status) || balance === 0
+      ? 'Repaid'
+      : (adv.status || 'Active');
+    return {
+      _id: adv._id,
+      id: adv.advanceNumber || adv._id,
+      user: adv.employee || null,
+      employeeName: adv.employeeName || getEmployeeName(adv.employee),
+      department: adv.employee ? resolveDepartmentName(adv.employee, departments) : '—',
+      type: adv.advanceType || 'Salary Advance',
+      amount,
+      monthlyEmi: Number(adv.monthlyDeduction || 0),
+      tenureMonths: Number(adv.totalInstallments || 1),
+      deductedToDate: deducted,
+      balanceRemaining: balance,
+      disbursementDate: adv.disbursedAt || adv.createdAt,
+      status: normalizedStatus,
+      rawStatus: adv.status || 'Pending',
+      reason: adv.reason || '',
+    };
+  };
+
   // Load Real Data from MongoDB Atlas
   const loadData = async () => {
     setLoading(true);
     setError('');
 
     try {
-      const [payrollRes, usersRes, deptRes, expensesRes] = await Promise.all([
+      const [payrollRes, usersRes, deptRes, expensesRes, advancesRes] = await Promise.all([
         apiClient.get('/payroll'),
         isHR ? apiClient.get('/users').catch(() => ({ data: { data: [] } })) : Promise.resolve({ data: { data: [] } }),
-        apiClient.get('/admin/departments').catch(() => apiClient.get('/departments')).catch(() => ({ data: { data: [] } })),
+        apiClient.get('/departments').catch(() => ({ data: { data: [] } })),
         apiClient.get('/expenses').catch(() => ({ data: { data: [] } })),
+        isFinanceOrAdmin ? apiClient.get('/finance/salary/advances').catch(() => ({ data: { data: [] } })) : Promise.resolve({ data: { data: [] } }),
       ]);
 
       const payData = payrollRes.data?.data || [];
@@ -295,11 +325,25 @@ export default function Payroll() {
       setDepartments(deptData);
 
       const rawExpenses = expensesRes.data?.data || [];
-      setExpenses(rawExpenses.map(mapExpenseDoc));
+      const mappedExpenses = rawExpenses.map(mapExpenseDoc);
+      setExpenses(mappedExpenses);
+      setReimbursements(
+        mappedExpenses.map((e) => ({
+          ...e,
+          billDate: e.date,
+          submittedDate: e.date,
+          proofDoc: e.receiptUrl || `claim_${e.id}.pdf`,
+          proofNote: e.receiptNote,
+          settledDate: e.paymentDate,
+        }))
+      );
+
+      const rawAdvances = advancesRes.data?.data || [];
+      setAdvances(rawAdvances.map(mapAdvanceDoc));
 
       if (isHR) {
         const allUsers = (usersRes.data?.data || []).filter(
-          (u) => u.role === 'employee' && u.isActive !== false && u.employmentStatus !== 'Exited' && u.employmentStatus !== 'Terminated'
+          (u) => ['employee', 'user'].includes(u.role) && u.isActive !== false && u.employmentStatus !== 'Exited' && u.employmentStatus !== 'Terminated'
         );
         setEmployees(allUsers);
         if (allUsers.length > 0 && !createForm.user) {
@@ -334,98 +378,7 @@ export default function Payroll() {
       .finally(() => setAttSummaryLoading(false));
   }, [showDetailModal, selectedRecord]);
 
-  // Expenses are loaded directly from MongoDB Atlas collection 'expenses' via loadData()
-
-  // Seed realistic sample reimbursements if empty
-  useEffect(() => {
-    if (employees.length === 0) return;
-    const stored = localStorage.getItem('payroll_reimbursements_data');
-    if (!stored) {
-      const claimCats = ['Medical', 'Travel & Conveyance', 'Fuel Allowance', 'Internet & Mobile', 'Relocation', 'Client Meeting'];
-      const claimTitles = [
-        'Annual Preventive Health Checkup Claim',
-        'Inter-city High-Speed Train Fare',
-        'Monthly Field Travel Fuel Claim',
-        'High-Speed Fiber Broadband Bill (WFA)',
-        'Relocation Luggage Transit Allowance',
-        'Client Solution Pitch Dinner',
-      ];
-      const initial = employees.slice(0, 6).map((emp, i) => {
-        const statuses = ['Approved', 'Pending', 'Paid', 'Approved', 'Pending', 'Paid'];
-        const amounts = [4500, 2800, 3500, 1499, 18000, 5200];
-        const dept = resolveDepartmentName(emp, departments);
-        const d = new Date();
-        d.setDate(d.getDate() - (i * 4 + 1));
-        const billDate = d.toISOString().slice(0, 10);
-        return {
-          id: `CLM-${5001 + i}`,
-          user: emp,
-          employeeName: getEmployeeName(emp),
-          department: dept,
-          category: claimCats[i % claimCats.length],
-          title: claimTitles[i % claimTitles.length],
-          amount: amounts[i % amounts.length],
-          billDate,
-          submittedDate: billDate,
-          proofDoc: `claim_proof_${5001 + i}.pdf`,
-          proofNote: `Verified receipt #CLM-INV-${900 + i}`,
-          status: statuses[i % statuses.length],
-          settledDate: statuses[i % statuses.length] === 'Paid' ? billDate : null,
-        };
-      });
-      setReimbursements(initial);
-      localStorage.setItem('payroll_reimbursements_data', JSON.stringify(initial));
-    } else {
-      try {
-        setReimbursements(JSON.parse(stored));
-      } catch {
-        // ignore
-      }
-    }
-  }, [employees, departments]);
-
-  // Seed realistic sample advances & loans if empty
-  useEffect(() => {
-    if (employees.length === 0) return;
-    const stored = localStorage.getItem('payroll_advances_data');
-    if (!stored) {
-      const advTypes = ['Salary Advance', 'Emergency Advance', 'Personal Loan', 'Education Support'];
-      const initial = employees.slice(0, 4).map((emp, i) => {
-        const amounts = [25000, 40000, 60000, 30000];
-        const tenures = [3, 4, 6, 3];
-        const emi = Math.round(amounts[i] / tenures[i]);
-        const deducted = emi * (i + 1);
-        const balance = Math.max(0, amounts[i] - deducted);
-        const dept = resolveDepartmentName(emp, departments);
-        const d = new Date();
-        d.setMonth(d.getMonth() - 1);
-        const disbDate = d.toISOString().slice(0, 10);
-        return {
-          id: `ADV-${7001 + i}`,
-          user: emp,
-          employeeName: getEmployeeName(emp),
-          department: dept,
-          type: advTypes[i % advTypes.length],
-          amount: amounts[i],
-          monthlyEmi: emi,
-          tenureMonths: tenures[i],
-          deductedToDate: deducted,
-          balanceRemaining: balance,
-          disbursementDate: disbDate,
-          status: balance === 0 ? 'Repaid' : 'Active',
-          reason: 'Approved by management against salary payroll cycle',
-        };
-      });
-      setAdvances(initial);
-      localStorage.setItem('payroll_advances_data', JSON.stringify(initial));
-    } else {
-      try {
-        setAdvances(JSON.parse(stored));
-      } catch {
-        // ignore
-      }
-    }
-  }, [employees, departments]);
+  // Reimbursements & Salary Advances are loaded directly from MongoDB Atlas via loadData()
 
   // 1. Dynamic KPI Calculations directly from real database records
   const kpiStats = useMemo(() => {
@@ -1205,89 +1158,101 @@ export default function Payroll() {
     }
   };
 
-  const handleApproveReimbursement = (claimId) => {
-    const updated = reimbursements.map((r) => (r.id === claimId ? { ...r, status: 'Approved' } : r));
-    setReimbursements(updated);
-    localStorage.setItem('payroll_reimbursements_data', JSON.stringify(updated));
-    setSuccess(`Reimbursement claim ${claimId} approved.`);
+  const handleApproveReimbursement = async (claimId) => {
+    try {
+      const claim = reimbursements.find((r) => r._id === claimId || r.id === claimId);
+      const targetId = claim?._id || claimId;
+      await apiClient.patch(`/expenses/${targetId}/approve`);
+      await loadData();
+      setSuccess(`Reimbursement claim ${claim?.id || claimId} approved in MongoDB Atlas.`);
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to approve reimbursement claim.');
+    }
   };
 
-  const handleSettleReimbursement = (claimId) => {
-    const today = new Date().toISOString().slice(0, 10);
-    const updated = reimbursements.map((r) => (r.id === claimId ? { ...r, status: 'Paid', settledDate: today } : r));
-    setReimbursements(updated);
-    localStorage.setItem('payroll_reimbursements_data', JSON.stringify(updated));
-    setSuccess(`Reimbursement claim ${claimId} marked as Settled.`);
+  const handleSettleReimbursement = async (claimId) => {
+    try {
+      const claim = reimbursements.find((r) => r._id === claimId || r.id === claimId);
+      const targetId = claim?._id || claimId;
+      await apiClient.patch(`/expenses/${targetId}/pay`, { paymentMethod: 'Bank Transfer' });
+      await loadData();
+      setSuccess(`Reimbursement claim ${claim?.id || claimId} settled in MongoDB Atlas.`);
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to settle reimbursement claim.');
+    }
   };
 
-  const handleCreateReimbursement = (e) => {
+  const handleCreateReimbursement = async (e) => {
     e.preventDefault();
-    const emp = employees.find((u) => String(u._id) === String(newReimbursementForm.employeeId)) || employees[0];
-    const newClaim = {
-      id: `CLM-${Date.now().toString().slice(-4)}`,
-      user: emp,
-      employeeName: getEmployeeName(emp),
-      department: resolveDepartmentName(emp, departments),
-      category: newReimbursementForm.category,
-      title: newReimbursementForm.title,
-      amount: Number(newReimbursementForm.amount) || 0,
-      billDate: newReimbursementForm.billDate,
-      submittedDate: new Date().toISOString().slice(0, 10),
-      proofDoc: 'claim_bill.pdf',
-      proofNote: newReimbursementForm.proofNote || 'Submitted via Reimbursements tab',
-      status: 'Pending',
-      settledDate: null,
-    };
-    const updated = [newClaim, ...reimbursements];
-    setReimbursements(updated);
-    localStorage.setItem('payroll_reimbursements_data', JSON.stringify(updated));
-    setShowAddReimbursementModal(false);
-    setNewReimbursementForm({
-      employeeId: '',
-      category: 'Medical',
-      title: '',
-      amount: '',
-      billDate: new Date().toISOString().slice(0, 10),
-      proofNote: '',
-    });
-    setSuccess(`Reimbursement claim "${newClaim.title}" submitted successfully.`);
+    try {
+      const emp = employees.find((u) => String(u._id) === String(newReimbursementForm.employeeId)) || employees[0] || user;
+      const payload = {
+        title: String(newReimbursementForm.title || '').trim(),
+        category: newReimbursementForm.category,
+        categoryType: 'Office Expenses',
+        amount: Number(newReimbursementForm.amount) || 0,
+        department: resolveDepartmentName(emp, departments) || 'Finance',
+        expenseDate: newReimbursementForm.billDate ? new Date(newReimbursementForm.billDate) : new Date(),
+        employeeId: emp?._id || emp?.userId || null,
+        employeeName: getEmployeeName(emp),
+        description: newReimbursementForm.proofNote || 'Submitted via Reimbursements tab',
+      };
+      await apiClient.post('/expenses', payload);
+      await loadData();
+      setShowAddReimbursementModal(false);
+      setNewReimbursementForm({
+        employeeId: '',
+        category: 'Medical',
+        title: '',
+        amount: '',
+        billDate: new Date().toISOString().slice(0, 10),
+        proofNote: '',
+      });
+      setSuccess(`Reimbursement claim "${payload.title}" saved to MongoDB Atlas.`);
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to submit reimbursement claim.');
+    }
   };
 
-  const handleCreateAdvance = (e) => {
+  const handleCreateAdvance = async (e) => {
     e.preventDefault();
-    const emp = employees.find((u) => String(u._id) === String(newAdvanceForm.employeeId)) || employees[0];
-    const amount = Number(newAdvanceForm.amount) || 0;
-    const tenure = Number(newAdvanceForm.tenureMonths) || 3;
-    const emi = Number(newAdvanceForm.monthlyEmi) || Math.round(amount / tenure);
-    const newAdv = {
-      id: `ADV-${Date.now().toString().slice(-4)}`,
-      user: emp,
-      employeeName: getEmployeeName(emp),
-      department: resolveDepartmentName(emp, departments),
-      type: newAdvanceForm.type,
-      amount,
-      monthlyEmi: emi,
-      tenureMonths: tenure,
-      deductedToDate: 0,
-      balanceRemaining: amount,
-      disbursementDate: newAdvanceForm.disbursementDate,
-      status: 'Active',
-      reason: newAdvanceForm.reason || 'Requested by employee',
-    };
-    const updated = [newAdv, ...advances];
-    setAdvances(updated);
-    localStorage.setItem('payroll_advances_data', JSON.stringify(updated));
-    setShowAddAdvanceModal(false);
-    setNewAdvanceForm({
-      employeeId: '',
-      type: 'Salary Advance',
-      amount: '',
-      tenureMonths: '3',
-      monthlyEmi: '',
-      disbursementDate: new Date().toISOString().slice(0, 10),
-      reason: '',
-    });
-    setSuccess(`Advance / Loan record ${newAdv.id} created successfully.`);
+    if (!isFinanceOrAdmin) {
+      setError('Only Finance Admin/Head or Administrators can create salary advances.');
+      return;
+    }
+    try {
+      const emp = employees.find((u) => String(u._id) === String(newAdvanceForm.employeeId)) || employees[0];
+      if (!emp?._id) {
+        setError('Please select a valid employee.');
+        return;
+      }
+      const amount = Number(newAdvanceForm.amount) || 0;
+      const tenure = Math.max(1, Number(newAdvanceForm.tenureMonths) || 3);
+      const emi = Number(newAdvanceForm.monthlyEmi) || Math.round(amount / tenure);
+      await apiClient.post('/finance/salary/advances', {
+        employeeId: emp._id,
+        requestedAmount: amount,
+        monthlyDeduction: emi,
+        totalInstallments: tenure,
+        advanceType: newAdvanceForm.type,
+        startDate: newAdvanceForm.disbursementDate,
+        reason: newAdvanceForm.reason || 'Requested via Payroll workspace',
+      });
+      await loadData();
+      setShowAddAdvanceModal(false);
+      setNewAdvanceForm({
+        employeeId: '',
+        type: 'Salary Advance',
+        amount: '',
+        tenureMonths: '3',
+        monthlyEmi: '',
+        disbursementDate: new Date().toISOString().slice(0, 10),
+        reason: '',
+      });
+      setSuccess('Salary advance saved to MongoDB Atlas.');
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to create salary advance.');
+    }
   };
 
   const handleBatchApprovePending = async () => {
@@ -2512,30 +2477,29 @@ export default function Payroll() {
                         <td>{formatDate(adv.disbursementDate)}</td>
                         <td><span className={`payroll-status-pill ${(adv.status || '').toLowerCase()}`}>{adv.status}</span></td>
                         <td>
-                          <button
-                            type="button"
-                            className="payroll-btn-sm edit"
-                            onClick={() => {
-                              if (adv.balanceRemaining <= 0) {
-                                alert('This advance is already fully settled.');
-                                return;
-                              }
-                              const payment = Math.min(adv.monthlyEmi, adv.balanceRemaining);
-                              const newDeducted = adv.deductedToDate + payment;
-                              const newBalance = Math.max(0, adv.amount - newDeducted);
-                              const updated = advances.map((a) => (a.id === adv.id ? {
-                                ...a,
-                                deductedToDate: newDeducted,
-                                balanceRemaining: newBalance,
-                                status: newBalance === 0 ? 'Repaid' : 'Active',
-                              } : a));
-                              setAdvances(updated);
-                              localStorage.setItem('payroll_advances_data', JSON.stringify(updated));
-                              setSuccess(`Recorded monthly EMI deduction of ${formatMoney(payment)} for ${adv.employeeName}.`);
-                            }}
-                          >
-                            Record EMI
-                          </button>
+                          {isFinanceOrAdmin && adv._id && (
+                            <button
+                              type="button"
+                              className="payroll-btn-sm edit"
+                              disabled={adv.balanceRemaining <= 0 && adv.rawStatus !== 'Pending' && adv.rawStatus !== 'Approved'}
+                              onClick={async () => {
+                                try {
+                                  if (adv.rawStatus === 'Pending') {
+                                    await apiClient.post(`/finance/salary/advances/${adv._id}/approve`, { status: 'Approved' });
+                                    setSuccess(`Approved salary advance ${adv.id} for ${adv.employeeName}.`);
+                                  } else {
+                                    await apiClient.post(`/finance/salary/advances/${adv._id}/complete`);
+                                    setSuccess(`Marked salary advance ${adv.id} as settled in MongoDB Atlas.`);
+                                  }
+                                  await loadData();
+                                } catch (err) {
+                                  setError(err.response?.data?.message || 'Unable to update salary advance.');
+                                }
+                              }}
+                            >
+                              {adv.rawStatus === 'Pending' ? 'Approve' : 'Mark Repaid'}
+                            </button>
+                          )}
                         </td>
                       </tr>
                     ))}

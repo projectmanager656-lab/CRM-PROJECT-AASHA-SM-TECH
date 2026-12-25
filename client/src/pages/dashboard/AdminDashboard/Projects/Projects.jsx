@@ -13,12 +13,34 @@ const fields = [
 ];
 
 const columns = [
-  { key: 'name', label: 'Project' },
-  { key: 'category', label: 'Category' },
+  {
+    key: 'name',
+    label: 'Project Name',
+    format: (v, item) => (
+      <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+        <div style={{ width: '28px', height: '28px', borderRadius: '7px', background: '#eff6ff', color: '#2563eb', border: '1px solid #bfdbfe', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ width: '14px', height: '14px' }}>
+            <rect x="2" y="7" width="20" height="14" rx="2" ry="2" />
+            <path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" />
+          </svg>
+        </div>
+        <span className="admin-entity-name" title={item?.description || v}>{v}</span>
+      </div>
+    ),
+  },
+  {
+    key: 'category',
+    label: 'Category',
+    format: (v) => (
+      <span style={{ display: 'inline-block', padding: '0.2rem 0.55rem', borderRadius: '6px', fontSize: '0.75rem', fontWeight: '600', background: '#f8fafc', color: '#475569', border: '1px solid #e2e8f0' }}>
+        {v || 'General'}
+      </span>
+    ),
+  },
   { key: 'owner', label: 'Assigned To' },
   { key: 'status', label: 'Status' },
-  { key: 'startDate', label: 'Start', format: (v) => (v ? new Date(v).toLocaleDateString() : '—') },
-  { key: 'dueDate', label: 'Due', format: (v) => (v ? new Date(v).toLocaleDateString() : '—') },
+  { key: 'startDate', label: 'Start Date', format: (v) => (v ? new Date(v).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—') },
+  { key: 'dueDate', label: 'Due Date', format: (v) => (v ? new Date(v).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—') },
 ];
 
 const projectKpis = (projects) => {

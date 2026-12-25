@@ -12,8 +12,25 @@ const fields = [
 ];
 
 const columns = [
-  { key: 'name', label: 'Client' },
-  { key: 'company', label: 'Company' },
+  {
+    key: 'name',
+    label: 'Client Name',
+    format: (v, item) => (
+      <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+        <div style={{ width: '28px', height: '28px', borderRadius: '7px', background: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ width: '14px', height: '14px' }}>
+            <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+            <circle cx="9" cy="7" r="4" />
+          </svg>
+        </div>
+        <div>
+          <span className="admin-entity-name" title={v}>{v}</span>
+          {item?.phone && <div style={{ fontSize: '0.72rem', color: '#64748b' }}>{item.phone}</div>}
+        </div>
+      </div>
+    ),
+  },
+  { key: 'company', label: 'Company / Org' },
   { key: 'owner', label: 'Assigned To' },
   { key: 'email', label: 'Email' },
   { key: 'status', label: 'Status' },

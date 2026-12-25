@@ -1,4 +1,12 @@
 // Environment configuration
+import dotenv from 'dotenv';
+import path from 'path';
+import { fileURLToPath } from 'url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+dotenv.config({ path: path.resolve(__dirname, '../../.env') });
+dotenv.config();
+
 export const getEnvVar = (key, defaultValue = undefined) => {
   const value = process.env[key];
   if (value === undefined && defaultValue === undefined) {
@@ -9,7 +17,7 @@ export const getEnvVar = (key, defaultValue = undefined) => {
 
 export const config = {
   // Server
-  port: parseInt(getEnvVar('PORT', '5001')),
+  port: parseInt(getEnvVar('PORT', '5005')),
   nodeEnv: getEnvVar('NODE_ENV', 'development'),
   
   // Database

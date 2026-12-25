@@ -7,7 +7,7 @@ const router = Router();
 router.use(authenticateToken);
 
 // 1. Dynamic KPIs
-router.get('/summary', OnboardingController.summary);
+router.get('/summary', authorizeHrOrAdmin, OnboardingController.summary);
 
 // 2. Eligible employees / candidates for starting onboarding
 router.get('/eligible-employees', authorizeHrOrAdmin, OnboardingController.eligibleEmployees);

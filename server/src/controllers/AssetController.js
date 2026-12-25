@@ -4,6 +4,11 @@ import Notification from '../models/Notification.js';
 import { successResponse, createdResponse } from '../utils/apiResponse.js';
 import { createNotFoundError, createValidationError, createForbiddenError } from '../utils/apiError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { effectiveDepartment, isHrDepartment } from '../middleware/auth.middleware.js';
+
+const isHrOrAdmin = (user) =>
+  ['admin', 'super_admin'].includes(String(user?.role || '').trim().toLowerCase()) ||
+  isHrDepartment(effectiveDepartment(user));
 
 // Helper to get performer name
 const getPerformerName = (user) => {
@@ -125,8 +130,10 @@ export const AssetController = {
       query.department = department;
     }
 
-    // Assigned Employee filter
-    if (assignedTo && assignedTo !== 'All') {
+    // Assigned Employee filter (non-HR employees can only view assets assigned to themselves)
+    if (!isHrOrAdmin(req.user)) {
+      query.assignedTo = req.user.userId;
+    } else if (assignedTo && assignedTo !== 'All') {
       query.assignedTo = assignedTo;
     }
 
@@ -201,6 +208,9 @@ export const AssetController = {
 
     if (!asset) {
       throw createNotFoundError('Asset not found');
+    }
+    if (!isHrOrAdmin(req.user) && String(asset.assignedTo?._id || asset.assignedTo || '') !== String(req.user.userId)) {
+      throw createForbiddenError('Access denied: You can only view assets assigned to you');
     }
 
     res.json(successResponse(asset, 'Asset details retrieved successfully'));
