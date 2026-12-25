@@ -3,7 +3,7 @@ import path from 'path';
 import multer from 'multer';
 import { Router } from 'express';
 import { FinanceController } from '../controllers/FinanceController.js';
-import { authenticateToken } from '../middleware/auth.middleware.js';
+import { authenticateToken, effectiveDepartment, isFinanceDepartment } from '../middleware/auth.middleware.js';
 import { createForbiddenError } from '../utils/apiError.js';
 
 const uploadDir = path.resolve('uploads/documents');
@@ -25,29 +25,45 @@ const uploadDoc = multer({
 
 const router = Router();
 
-// Middleware 1: ensure user is authenticated and is in Finance or Admin
+// Middleware 1: ensure user is authenticated and is in Finance or Admin (and not module-restricted)
 const requireFinanceOrAdmin = (req, res, next) => {
   const role = String(req.user?.role || '').trim().toLowerCase();
-  const dept = String(req.user?.department || '').trim().toUpperCase();
-
-  if (['admin', 'super_admin'].includes(role) || dept === 'FINANCE') {
+  if (['admin', 'super_admin'].includes(role)) {
+    return next();
+  }
+  if (req.user?.accessStatus === 'Revoked') {
+    return next(createForbiddenError('Account access has been revoked'));
+  }
+  const restricted = new Set((req.user?.restrictedModules || []).map((m) => String(m).trim().toLowerCase()));
+  if (restricted.has('finance') || restricted.has('accounting') || restricted.has('payroll')) {
+    return next(createForbiddenError('Access denied: Finance module access has been restricted'));
+  }
+  const dept = effectiveDepartment(req.user);
+  const rbacKey = String(req.user?.rbacRoleKey || '').trim().toLowerCase();
+  if (isFinanceDepartment(dept) || rbacKey.includes('finance')) {
     return next();
   }
   return next(createForbiddenError('Access denied: Finance department or Admin role required'));
 };
 
-// Middleware 2: verify user has Finance Admin / Head authorization
+// Middleware 2: verify user has Finance Admin / Head authorization (NEVER bypass for arbitrary Finance members)
 export const isUserFinanceAdminOrHead = (user) => {
   if (!user) return false;
   const role = String(user.role || '').trim().toLowerCase();
   if (['admin', 'super_admin'].includes(role)) return true;
 
+  const restricted = new Set((user.restrictedModules || []).map((m) => String(m).trim().toLowerCase()));
+  if (restricted.has('finance') || restricted.has('finance.admin')) return false;
+
   const rbacKey = String(user.rbacRoleKey || '').trim().toLowerCase();
   if (['finance_admin', 'finance_head', 'admin', 'super_admin'].includes(rbacKey)) return true;
 
+  const dept = effectiveDepartment(user);
   const designation = String(user.designation || '').trim().toLowerCase();
-  const dept = String(user.department || '').trim().toUpperCase();
-  if (dept === 'FINANCE') {
+  if (
+    isFinanceDepartment(dept) &&
+    /\b(head|lead|manager|director|admin|controller|cfo|vp|chief)\b/i.test(designation)
+  ) {
     return true;
   }
 
