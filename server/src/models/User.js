@@ -1,7 +1,7 @@
 import bcryptjs from 'bcryptjs';
 import mongoose from 'mongoose';
 
-const standardDepartmentNames = ['HR', 'Finance', 'Business Development', 'Digital Marketing', 'Video Editor', 'Tech'];
+const standardDepartmentNames = ['HR', 'Finance', 'Business Development', 'Digital Marketing', 'Video Editor', 'Tech', 'IT', 'Information Technology', 'Sales', 'Non-Tech'];
 
 const userSchema = new mongoose.Schema(
   {
@@ -57,7 +57,7 @@ const userSchema = new mongoose.Schema(
     emergencyContact: { type: String, trim: true, default: '' },
     role: {
       type: String,
-      enum: ['employee'],
+      enum: ['employee', 'admin', 'super_admin', 'user', 'manager'],
       default: 'employee'
     },
     rbacRoleId: {
@@ -121,6 +121,10 @@ const userSchema = new mongoose.Schema(
       type: Date,
       default: null
     },
+    sessionRevokedAt: {
+      type: Date,
+      default: null
+    },
 
     // ── Structured HR Information ──
     personalInfo: {
@@ -153,15 +157,8 @@ const userSchema = new mongoose.Schema(
     },
     salaryDetails: {
       basicSalary: { type: Number, default: 0, min: 0 },
-      hra: { type: Number, default: 0, min: 0 },
-      conveyance: { type: Number, default: 0, min: 0 },
-      medicalAllowance: { type: Number, default: 0, min: 0 },
-      specialAllowance: { type: Number, default: 0, min: 0 },
       allowances: { type: Number, default: 0, min: 0 },
       bonus: { type: Number, default: 0, min: 0 },
-      pf: { type: Number, default: 0, min: 0 },
-      professionalTax: { type: Number, default: 0, min: 0 },
-      tds: { type: Number, default: 0, min: 0 },
       deductions: { type: Number, default: 0, min: 0 },
       currency: { type: String, default: 'INR' },
       effectiveDate: { type: Date, default: null },

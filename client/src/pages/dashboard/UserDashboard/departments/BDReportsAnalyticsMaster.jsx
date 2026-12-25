@@ -753,6 +753,33 @@ export default function BDReportsAnalyticsMaster() {
           </div>
 
           <div className="bdr-toolbar-right">
+            <button
+              type="button"
+              className="bdr-btn bdr-btn-secondary"
+              onClick={() => setSavedDrawerOpen(true)}
+              title="Open Saved Report Configurations"
+            >
+              📂 Saved Reports ({savedReports.length})
+            </button>
+
+            <button
+              type="button"
+              className="bdr-btn bdr-btn-secondary"
+              onClick={() => handleOpenCustomizeModal(null)}
+              title="Customize & Save Current Report View"
+            >
+              💾 Save / Customize
+            </button>
+
+            <button
+              type="button"
+              className="bdr-btn bdr-btn-secondary"
+              onClick={() => setDefinitionsModalOpen(true)}
+              title="View KPI Metric Formulas & Definitions"
+            >
+              ℹ️ Metric Guide
+            </button>
+
             {/* Compare Periods Toggle */}
             <button
               type="button"

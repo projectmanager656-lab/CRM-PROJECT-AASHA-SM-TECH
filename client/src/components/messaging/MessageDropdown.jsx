@@ -10,24 +10,38 @@ export default function MessageDropdown() {
   const dropdownRef = useRef(null);
   const navigate = useNavigate();
   const { user } = useContext(AppContext);
+  const [fetchError, setFetchError] = useState(false);
+  const failureCountRef = useRef(0);
 
   const fetchMessages = async () => {
     try {
       const response = await apiClient.get('/messages/conversations');
-      const data = response.data.data || [];
+      const data = response.data?.data || [];
       setConversations(data);
       
       const countRes = await apiClient.get('/messages/unread-count');
-      setUnreadCount(countRes.data.data.count || 0);
+      setUnreadCount(countRes.data?.data?.count || 0);
+      setFetchError(false);
+      failureCountRef.current = 0;
     } catch (error) {
-      console.error('Error fetching messages:', error);
+      setFetchError(true);
+      failureCountRef.current += 1;
+      // Log single warning instead of repeated uncontrolled error spam
+      if (failureCountRef.current === 1) {
+        console.warn('Messaging service unavailable:', error.message || error);
+      }
     }
   };
 
   useEffect(() => {
     if (user) {
       fetchMessages();
-      const interval = setInterval(fetchMessages, 60000);
+      const interval = setInterval(() => {
+        // Back off if server is unreachable to avoid network spam
+        if (failureCountRef.current < 3 || failureCountRef.current % 5 === 0) {
+          fetchMessages();
+        }
+      }, 60000);
       return () => clearInterval(interval);
     }
   }, [user]);
@@ -38,8 +52,15 @@ export default function MessageDropdown() {
         setIsOpen(false);
       }
     };
+    const handleEscape = (event) => {
+      if (event.key === 'Escape') setIsOpen(false);
+    };
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleEscape);
+    };
   }, []);
 
   const getInitials = (first, last, email) => {
@@ -54,7 +75,8 @@ export default function MessageDropdown() {
         type="button" 
         className="header-icon-button" 
         onClick={() => setIsOpen(!isOpen)}
-        aria-label="Messages"
+        aria-label="Chat"
+        title="Chat"
       >
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{width: '20px', height: '20px'}}>
           <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
@@ -91,11 +113,36 @@ export default function MessageDropdown() {
             )}
           </div>
           
-          <p style={{ margin: 0, fontSize: '12px', color: '#64748b' }}>
-            {unreadCount > 0 
-              ? `You have ${unreadCount} unread message${unreadCount === 1 ? '' : 's'}.` 
-              : 'You are all caught up!'}
-          </p>
+          {fetchError ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+              <p style={{ margin: 0, fontSize: '12px', color: '#dc2626' }}>
+                Messaging service temporarily unavailable.
+              </p>
+              <button
+                type="button"
+                onClick={fetchMessages}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  color: '#2563eb',
+                  fontSize: '11px',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  padding: 0,
+                  textAlign: 'left',
+                  textDecoration: 'underline'
+                }}
+              >
+                Retry connection
+              </button>
+            </div>
+          ) : (
+            <p style={{ margin: 0, fontSize: '12px', color: '#64748b' }}>
+              {unreadCount > 0 
+                ? `You have ${unreadCount} unread message${unreadCount === 1 ? '' : 's'}.` 
+                : 'You are all caught up!'}
+            </p>
+          )}
 
           <button 
             type="button" 

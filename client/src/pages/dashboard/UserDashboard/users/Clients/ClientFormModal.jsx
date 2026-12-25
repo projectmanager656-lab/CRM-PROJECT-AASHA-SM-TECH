@@ -115,7 +115,7 @@ export default function ClientFormModal({ clientToEdit = null, onClose, onCreate
 
     // Section 3: CRM Information
     source: clientToEdit?.source || 'Direct',
-    owner: clientToEdit?.owner?._id || clientToEdit?.owner || '',
+    owner: clientToEdit?.owner?._id || clientToEdit?.owner || (clientToEdit?.owner === null ? 'unassigned' : ''),
     clientType: clientToEdit?.clientType || 'Standard',
     status: clientToEdit?.status || 'Active',
     priority: clientToEdit?.priority || 'Medium',
@@ -234,6 +234,7 @@ export default function ClientFormModal({ clientToEdit = null, onClose, onCreate
         company: formData.company.trim() || formData.name.trim(),
         contactPerson: formData.contactPerson.trim() || formData.company.trim(),
         email: formData.email.trim().toLowerCase(),
+        owner: formData.owner === 'unassigned' ? null : formData.owner,
         dealValue: Number(formData.dealValue) || 0,
         paymentTerms: Number(formData.paymentTerms) || 30,
       };
@@ -661,6 +662,7 @@ export default function ClientFormModal({ clientToEdit = null, onClose, onCreate
                       onChange={handleChange}
                     >
                       <option value="">Select BD Representative...</option>
+                      <option value="unassigned">Unassigned (Admin Queue)</option>
                       {employees.map((emp) => (
                         <option key={emp._id} value={emp._id}>
                           {emp.firstName} {emp.lastName} ({emp.department || 'BD'})

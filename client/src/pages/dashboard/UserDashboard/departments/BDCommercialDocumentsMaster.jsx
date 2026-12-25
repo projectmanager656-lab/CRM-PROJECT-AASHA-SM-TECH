@@ -13,10 +13,10 @@ const formatINR = (val) =>
 const formatDate = (val) =>
   val
     ? new Date(val).toLocaleDateString('en-IN', {
-        day: '2-digit',
-        month: 'short',
-        year: 'numeric',
-      })
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    })
     : '—';
 
 export default function BDCommercialDocumentsMaster({ initialTab = 'all' }) {
@@ -77,6 +77,14 @@ export default function BDCommercialDocumentsMaster({ initialTab = 'all' }) {
   const [selectedDoc, setSelectedDoc] = useState(null);
   const [drawerTab, setDrawerTab] = useState('overview'); // overview, items, revisions, status, history, pdf
   const [showEditModal, setShowEditModal] = useState(false);
+  const [editForm, setEditForm] = useState({
+    title: '',
+    validUntil: '',
+    notes: '',
+    paymentTerms: '',
+    deliveryTimeline: '',
+    scopeOfWork: '',
+  });
   const [showReviseModal, setShowReviseModal] = useState(false);
   const [showPdfModal, setShowPdfModal] = useState(false);
 
@@ -176,12 +184,16 @@ export default function BDCommercialDocumentsMaster({ initialTab = 'all' }) {
     setPage(1);
   }, [activeTab]);
 
-  // Load initial dropdowns
+  // Load initial dropdowns & support ?action=create
   useEffect(() => {
     fetchClients();
     fetchLeads();
     fetchDeals();
     fetchProposalsList();
+    const qp = new URLSearchParams(window.location.search);
+    if (qp.get('action') === 'create') {
+      setShowProposalModal(true);
+    }
   }, []);
 
   useEffect(() => {
@@ -240,21 +252,21 @@ export default function BDCommercialDocumentsMaster({ initialTab = 'all' }) {
     try {
       const res = await apiClient.get('/bd/clients', { params: { limit: 100 } });
       if (res.data?.success) setClientsList(Array.isArray(res.data.data) ? res.data.data : (res.data.data?.clients || []));
-    } catch (e) {}
+    } catch (e) { }
   };
 
   const fetchLeads = async () => {
     try {
       const res = await apiClient.get('/bd/leads', { params: { limit: 100 } });
       if (res.data?.success) setLeadsList(Array.isArray(res.data.data) ? res.data.data : (res.data.data?.leads || []));
-    } catch (e) {}
+    } catch (e) { }
   };
 
   const fetchDeals = async () => {
     try {
       const res = await apiClient.get('/bd/deals', { params: { limit: 100 } });
       if (res.data?.success) setDealsList(Array.isArray(res.data.data) ? res.data.data : (res.data.data?.deals || []));
-    } catch (e) {}
+    } catch (e) { }
   };
 
   const fetchProposalsList = async () => {
@@ -264,7 +276,7 @@ export default function BDCommercialDocumentsMaster({ initialTab = 'all' }) {
         const list = Array.isArray(res.data.data) ? res.data.data : (res.data.data?.documents || []);
         setProposalsList(list);
       }
-    } catch (e) {}
+    } catch (e) { }
   };
 
   // Helper to open details drawer
@@ -560,18 +572,63 @@ export default function BDCommercialDocumentsMaster({ initialTab = 'all' }) {
   // ── Convert to Invoice ──
   const handleConvertToInvoice = async () => {
     if (!selectedDoc) return;
-    if (!window.confirm(`Mark ${selectedDoc.proposalNumber} as converted to invoice?`)) return;
+    if (!window.confirm(`Convert ${selectedDoc.proposalNumber} into a live Finance Invoice in MongoDB Atlas?`)) return;
     setSubmitting(true);
     try {
       const res = await apiClient.post(`/bd/commercial-documents/${selectedDoc._id}/convert-to-invoice`);
       if (res.data?.success) {
-        showToast(`Document converted to invoice!`);
-        setSelectedDoc(res.data.data);
+        const updatedDoc = res.data.data;
+        const invNum = updatedDoc?.convertedInvoice?.invoiceNumber;
+        showToast(invNum ? `Converted to live Finance Invoice ${invNum}!` : 'Document converted to Finance Invoice!');
+        setSelectedDoc(updatedDoc);
         fetchDocuments();
         fetchMetrics();
       }
     } catch (err) {
       showToast(err.response?.data?.message || 'Failed to convert document', true);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  // ── Edit Document Metadata ──
+  const openEditModal = () => {
+    if (!selectedDoc) return;
+    setEditForm({
+      title: selectedDoc.title || '',
+      validUntil: selectedDoc.validUntil ? new Date(selectedDoc.validUntil).toISOString().split('T')[0] : '',
+      notes: selectedDoc.notes || '',
+      paymentTerms: selectedDoc.commercialTerms?.paymentTerms || '',
+      deliveryTimeline: selectedDoc.commercialTerms?.deliveryTimeline || '',
+      scopeOfWork: selectedDoc.commercialTerms?.scopeOfWork || '',
+    });
+    setShowEditModal(true);
+  };
+
+  const handleUpdateDocument = async (e) => {
+    e.preventDefault();
+    if (!selectedDoc) return;
+    setSubmitting(true);
+    try {
+      const res = await apiClient.put(`/bd/commercial-documents/${selectedDoc._id}`, {
+        title: editForm.title,
+        validUntil: editForm.validUntil || undefined,
+        notes: editForm.notes,
+        commercialTerms: {
+          ...(selectedDoc.commercialTerms || {}),
+          paymentTerms: editForm.paymentTerms,
+          deliveryTimeline: editForm.deliveryTimeline,
+          scopeOfWork: editForm.scopeOfWork,
+        },
+      });
+      if (res.data?.success) {
+        showToast(`Document ${selectedDoc.proposalNumber} updated!`);
+        setSelectedDoc(res.data.data);
+        setShowEditModal(false);
+        fetchDocuments();
+      }
+    } catch (err) {
+      showToast(err.response?.data?.message || 'Failed to update document', true);
     } finally {
       setSubmitting(false);
     }
@@ -872,7 +929,7 @@ export default function BDCommercialDocumentsMaster({ initialTab = 'all' }) {
       <div className="bcd-toolbar">
         <div className="bcd-toolbar-row">
           <div className="bcd-search-box">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></svg>
             <input
               type="text"
               className="bcd-input"
@@ -945,6 +1002,23 @@ export default function BDCommercialDocumentsMaster({ initialTab = 'all' }) {
             <option value="validUntil">Sort: Validity / Expiry Date</option>
             <option value="updated">Sort: Recently Updated</option>
           </select>
+
+          <input
+            type="number"
+            min="0"
+            placeholder="Min Value ₹"
+            value={minValue}
+            onChange={(e) => { setMinValue(e.target.value); setPage(1); }}
+            style={{ width: '115px', padding: '0.45rem 0.6rem', border: '1px solid #cbd5e1', borderRadius: '8px', fontSize: '0.82rem' }}
+          />
+          <input
+            type="number"
+            min="0"
+            placeholder="Max Value ₹"
+            value={maxValue}
+            onChange={(e) => { setMaxValue(e.target.value); setPage(1); }}
+            style={{ width: '115px', padding: '0.45rem 0.6rem', border: '1px solid #cbd5e1', borderRadius: '8px', fontSize: '0.82rem' }}
+          />
 
           <button className="bcd-btn bcd-btn-secondary bcd-btn-sm" onClick={handleResetFilters}>
             Reset Filters
@@ -1076,15 +1150,14 @@ export default function BDCommercialDocumentsMaster({ initialTab = 'all' }) {
 
                       {/* Status */}
                       <td>
-                        <span className={`bcd-badge ${
-                          doc.status === 'Draft' ? 'bcd-badge-draft' :
-                          doc.status === 'Sent' ? 'bcd-badge-sent' :
-                          doc.status === 'Pending Approval' || doc.status === 'Under Review' ? 'bcd-badge-pending' :
-                          doc.status === 'Negotiation' || doc.status === 'Under Negotiation' || doc.status === 'Revision Requested' ? 'bcd-badge-negotiation' :
-                          doc.status === 'Accepted' || doc.status === 'Approved' || doc.status === 'Converted to Invoice' || doc.status === 'Won' ? 'bcd-badge-accepted' :
-                          doc.status === 'Rejected' || doc.status === 'Declined' ? 'bcd-badge-rejected' :
-                          doc.status === 'Expired' ? 'bcd-badge-expired' : 'bcd-badge-cancelled'
-                        }`}>
+                        <span className={`bcd-badge ${doc.status === 'Draft' ? 'bcd-badge-draft' :
+                            doc.status === 'Sent' ? 'bcd-badge-sent' :
+                              doc.status === 'Pending Approval' || doc.status === 'Under Review' ? 'bcd-badge-pending' :
+                                doc.status === 'Negotiation' || doc.status === 'Under Negotiation' || doc.status === 'Revision Requested' ? 'bcd-badge-negotiation' :
+                                  doc.status === 'Accepted' || doc.status === 'Approved' || doc.status === 'Converted to Invoice' || doc.status === 'Won' ? 'bcd-badge-accepted' :
+                                    doc.status === 'Rejected' || doc.status === 'Declined' ? 'bcd-badge-rejected' :
+                                      doc.status === 'Expired' ? 'bcd-badge-expired' : 'bcd-badge-cancelled'
+                          }`}>
                           {doc.status}
                         </span>
                       </td>
@@ -1930,9 +2003,8 @@ export default function BDCommercialDocumentsMaster({ initialTab = 'all' }) {
                   <span>{selectedDoc.documentType === 'Proposal' ? '📑' : '🏷️'}</span>
                   {selectedDoc.proposalNumber}
                   <span className="bcd-version-chip">v{selectedDoc.version || 1}</span>
-                  <span className={`bcd-badge ${
-                    selectedDoc.documentType === 'Proposal' ? 'bcd-badge-proposal' : 'bcd-badge-quotation'
-                  }`}>
+                  <span className={`bcd-badge ${selectedDoc.documentType === 'Proposal' ? 'bcd-badge-proposal' : 'bcd-badge-quotation'
+                    }`}>
                     {selectedDoc.documentType}
                   </span>
                 </h3>
@@ -1990,6 +2062,9 @@ export default function BDCommercialDocumentsMaster({ initialTab = 'all' }) {
                 <>
                   {/* Action Buttons Toolbar */}
                   <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', background: '#f8fafc', padding: '0.85rem', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
+                    <button className="bcd-btn bcd-btn-secondary bcd-btn-sm" onClick={openEditModal}>
+                      ✏️ Edit Details
+                    </button>
                     <button className="bcd-btn bcd-btn-primary bcd-btn-sm" onClick={openReviseModal}>
                       📝 Create Revision
                     </button>
@@ -2774,6 +2849,83 @@ export default function BDCommercialDocumentsMaster({ initialTab = 'all' }) {
             <div className="bcd-modal-footer">
               <button className="bcd-btn bcd-btn-secondary" onClick={() => setShowPdfModal(false)}>Close</button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── Edit Document Modal ── */}
+      {showEditModal && selectedDoc && (
+        <div className="bcd-modal-overlay" onClick={() => setShowEditModal(false)}>
+          <div className="bcd-modal" style={{ maxWidth: '620px' }} onClick={(e) => e.stopPropagation()}>
+            <div className="bcd-modal-header">
+              <h3>✏️ Edit {selectedDoc.proposalNumber}</h3>
+              <button className="bcd-modal-close" onClick={() => setShowEditModal(false)}>&times;</button>
+            </div>
+            <form onSubmit={handleUpdateDocument}>
+              <div className="bcd-modal-body" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.9rem' }}>
+                <div style={{ gridColumn: '1 / -1' }}>
+                  <label style={{ fontSize: '0.8rem', fontWeight: 600 }}>Document Title *</label>
+                  <input
+                    type="text"
+                    required
+                    value={editForm.title}
+                    onChange={(e) => setEditForm({ ...editForm, title: e.target.value })}
+                    style={{ width: '100%', padding: '0.5rem 0.7rem', border: '1px solid #cbd5e1', borderRadius: '8px', marginTop: '0.25rem' }}
+                  />
+                </div>
+                <div>
+                  <label style={{ fontSize: '0.8rem', fontWeight: 600 }}>Valid Until</label>
+                  <input
+                    type="date"
+                    value={editForm.validUntil}
+                    onChange={(e) => setEditForm({ ...editForm, validUntil: e.target.value })}
+                    style={{ width: '100%', padding: '0.5rem 0.7rem', border: '1px solid #cbd5e1', borderRadius: '8px', marginTop: '0.25rem' }}
+                  />
+                </div>
+                <div>
+                  <label style={{ fontSize: '0.8rem', fontWeight: 600 }}>Delivery Timeline</label>
+                  <input
+                    type="text"
+                    value={editForm.deliveryTimeline}
+                    onChange={(e) => setEditForm({ ...editForm, deliveryTimeline: e.target.value })}
+                    style={{ width: '100%', padding: '0.5rem 0.7rem', border: '1px solid #cbd5e1', borderRadius: '8px', marginTop: '0.25rem' }}
+                  />
+                </div>
+                <div style={{ gridColumn: '1 / -1' }}>
+                  <label style={{ fontSize: '0.8rem', fontWeight: 600 }}>Payment Terms</label>
+                  <input
+                    type="text"
+                    value={editForm.paymentTerms}
+                    onChange={(e) => setEditForm({ ...editForm, paymentTerms: e.target.value })}
+                    style={{ width: '100%', padding: '0.5rem 0.7rem', border: '1px solid #cbd5e1', borderRadius: '8px', marginTop: '0.25rem' }}
+                  />
+                </div>
+                <div style={{ gridColumn: '1 / -1' }}>
+                  <label style={{ fontSize: '0.8rem', fontWeight: 600 }}>Scope of Work</label>
+                  <textarea
+                    rows="3"
+                    value={editForm.scopeOfWork}
+                    onChange={(e) => setEditForm({ ...editForm, scopeOfWork: e.target.value })}
+                    style={{ width: '100%', padding: '0.5rem 0.7rem', border: '1px solid #cbd5e1', borderRadius: '8px', marginTop: '0.25rem' }}
+                  />
+                </div>
+                <div style={{ gridColumn: '1 / -1' }}>
+                  <label style={{ fontSize: '0.8rem', fontWeight: 600 }}>Internal Notes</label>
+                  <textarea
+                    rows="2"
+                    value={editForm.notes}
+                    onChange={(e) => setEditForm({ ...editForm, notes: e.target.value })}
+                    style={{ width: '100%', padding: '0.5rem 0.7rem', border: '1px solid #cbd5e1', borderRadius: '8px', marginTop: '0.25rem' }}
+                  />
+                </div>
+              </div>
+              <div className="bcd-modal-footer">
+                <button type="button" className="bcd-btn bcd-btn-secondary" onClick={() => setShowEditModal(false)}>Cancel</button>
+                <button type="submit" className="bcd-btn bcd-btn-primary" disabled={submitting}>
+                  {submitting ? 'Saving...' : 'Save Changes'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

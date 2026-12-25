@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import apiClient from '../../../../../services/apiClient';
 import UserLayout from '../components/UserLayout';
@@ -77,7 +78,12 @@ const formatDate = (val) => {
   }
 };
 
-export default function Tasks({ isEmbedded = false } = {}) {
+export default function Tasks({
+  isEmbedded = false,
+  Layout = UserLayout,
+  pageTitle = 'Task Management & Allocation',
+  pageSubtitle = 'Manage assignments, department/employee allocation, execution, reviews, escalations, and workload analytics.',
+} = {}) {
   const navigate = useNavigate();
   const location = useLocation();
   const { id: routeTaskId } = useParams();
@@ -111,7 +117,12 @@ export default function Tasks({ isEmbedded = false } = {}) {
     completed: 0,
     overdue: 0,
     blocked: 0,
+    escalated: 0,
   });
+
+  // ── WORKLOAD & PRODUCTIVITY ANALYTICS STATE ─────────────────────────────
+  const [workloadData, setWorkloadData] = useState(null);
+  const [workloadLoading, setWorkloadLoading] = useState(false);
 
   // ── VIEW & FILTER CONTROLS ──────────────────────────────────────────────
   const [activeView, setActiveView] = useState('table'); // 'table' | 'board' | 'calendar'
@@ -194,6 +205,9 @@ export default function Tasks({ isEmbedded = false } = {}) {
   const [checklistModal, setChecklistModal] = useState({ open: false, task: null, text: '' });
   const [commentText, setCommentText] = useState('');
   const [commentInternal, setCommentInternal] = useState(false);
+  const [escalateModal, setEscalateModal] = useState({ open: false, task: null, level: 'L1', escalatedTo: '', reason: '' });
+  const [depForm, setDepForm] = useState({ dependsOnTaskId: '', dependencyType: 'Blocks' });
+  const [quickAssign, setQuickAssign] = useState({ assignmentType: 'Individual', department: '', assignedToId: '' });
   const [deleteConfirmModal, setDeleteConfirmModal] = useState({ open: false, task: null, hard: false });
   const [submitting, setSubmitting] = useState(false);
 
@@ -272,6 +286,41 @@ export default function Tasks({ isEmbedded = false } = {}) {
   useEffect(() => {
     fetchTasks();
   }, [fetchTasks]);
+
+  const fetchWorkloadAnalytics = useCallback(async () => {
+    setWorkloadLoading(true);
+    try {
+      const params = {};
+      if (deptFilter !== 'All') params.department = deptFilter;
+      const res = await apiClient.get('/tasks/analytics/workload', { params });
+      if (res.data?.data) {
+        setWorkloadData(res.data.data);
+      }
+    } catch {
+      // Keep last analytics snapshot
+    } finally {
+      setWorkloadLoading(false);
+    }
+  }, [deptFilter]);
+
+  useEffect(() => {
+    if (activeView === 'workload') {
+      fetchWorkloadAnalytics();
+    }
+  }, [activeView, fetchWorkloadAnalytics]);
+
+  useEffect(() => {
+    if (selectedTask) {
+      const firstAssignee = Array.isArray(selectedTask.assignedTo) && selectedTask.assignedTo[0]
+        ? (selectedTask.assignedTo[0]._id || selectedTask.assignedTo[0])
+        : '';
+      setQuickAssign({
+        assignmentType: selectedTask.assignmentType || 'Individual',
+        department: selectedTask.department || '',
+        assignedToId: firstAssignee,
+      });
+    }
+  }, [selectedTask]);
 
   // Load task into workspace if route ID given
   useEffect(() => {
@@ -788,6 +837,91 @@ export default function Tasks({ isEmbedded = false } = {}) {
     }
   };
 
+  const handleEscalateSubmit = async () => {
+    if (!escalateModal.task?._id || !escalateModal.reason.trim()) {
+      setError('Escalation reason is required');
+      return;
+    }
+    try {
+      const res = await apiClient.post(`/tasks/${escalateModal.task._id}/escalate`, {
+        level: escalateModal.level,
+        escalatedTo: escalateModal.escalatedTo || null,
+        reason: escalateModal.reason.trim(),
+      });
+      setEscalateModal({ open: false, task: null, level: 'L1', escalatedTo: '', reason: '' });
+      setSuccess('Task escalated successfully');
+      if (selectedTask?._id === res.data?.data?._id) setSelectedTask(res.data.data);
+      fetchMetrics();
+      fetchTasks();
+      if (activeView === 'workload') fetchWorkloadAnalytics();
+      setTimeout(() => setSuccess(''), 3500);
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to escalate task');
+    }
+  };
+
+  const handleResolveEscalation = async (task) => {
+    if (!task?._id) return;
+    const notes = window.prompt('Enter escalation resolution notes:', 'Blocker cleared and resolved');
+    if (notes === null) return;
+    try {
+      const res = await apiClient.patch(`/tasks/${task._id}/escalation/resolve`, { resolutionNotes: notes });
+      setSuccess('Escalation resolved');
+      if (selectedTask?._id === task._id) setSelectedTask(res.data?.data || selectedTask);
+      fetchMetrics();
+      fetchTasks();
+      if (activeView === 'workload') fetchWorkloadAnalytics();
+      setTimeout(() => setSuccess(''), 3500);
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to resolve escalation');
+    }
+  };
+
+  const handleAddDependency = async () => {
+    if (!selectedTask?._id || !depForm.dependsOnTaskId) return;
+    try {
+      const res = await apiClient.post(`/tasks/${selectedTask._id}/dependencies`, depForm);
+      setSelectedTask(res.data?.data || selectedTask);
+      setDepForm({ dependsOnTaskId: '', dependencyType: 'Blocks' });
+      setSuccess('Task dependency linked');
+      setTimeout(() => setSuccess(''), 3000);
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to add dependency');
+    }
+  };
+
+  const handleRemoveDependency = async (dependsOnTaskId) => {
+    if (!selectedTask?._id || !dependsOnTaskId) return;
+    try {
+      const res = await apiClient.delete(`/tasks/${selectedTask._id}/dependencies/${dependsOnTaskId}`);
+      setSelectedTask(res.data?.data || selectedTask);
+      setSuccess('Task dependency removed');
+      setTimeout(() => setSuccess(''), 3000);
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to remove dependency');
+    }
+  };
+
+  const handleQuickReassign = async () => {
+    if (!selectedTask?._id) return;
+    try {
+      const payload = {
+        assignmentType: quickAssign.assignmentType,
+        department: quickAssign.department,
+        assignedTo: quickAssign.assignedToId ? [quickAssign.assignedToId] : [],
+      };
+      const res = await apiClient.put(`/tasks/${selectedTask._id}`, payload);
+      setSelectedTask(res.data?.data || selectedTask);
+      setSuccess('Task allocation updated');
+      fetchMetrics();
+      fetchTasks();
+      if (activeView === 'workload') fetchWorkloadAnalytics();
+      setTimeout(() => setSuccess(''), 3000);
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to update task allocation');
+    }
+  };
+
   const handleDeleteTaskConfirm = async () => {
     const { task, hard } = deleteConfirmModal;
     if (!task) return;
@@ -896,8 +1030,8 @@ export default function Tasks({ isEmbedded = false } = {}) {
       {/* ── HEADER ── */}
       <div className="tsk-header">
         <div className="tsk-header-info">
-          <h1>My Tasks</h1>
-          <p>Manage assignments, execution, collaboration, deadlines and task progress.</p>
+          <h1>{pageTitle}</h1>
+          <p>{pageSubtitle}</p>
         </div>
         <div className="tsk-header-actions">
           <button className="tsk-btn tsk-btn-primary" onClick={openCreateModal}>
@@ -1029,12 +1163,22 @@ export default function Tasks({ isEmbedded = false } = {}) {
             {metrics.blocked}
           </span>
         </div>
+
+        <div className={`tsk-metric-card ${activeQuickFilter === 'escalated' ? 'active' : ''}`} onClick={() => handleMetricClick('escalated')}>
+          <div className="tsk-metric-top">
+            <span className="tsk-metric-label">Escalated</span>
+            <span className="tsk-metric-indicator" style={{ background: '#dc2626' }}></span>
+          </div>
+          <span className="tsk-metric-value" style={{ color: metrics.escalated > 0 ? '#dc2626' : undefined }}>
+            {metrics.escalated || 0}
+          </span>
+        </div>
       </div>
 
       {/* ── TOOLBAR & CONTROLS ── */}
       <div className="tsk-toolbar">
         <div className="tsk-toolbar-top">
-          {/* View Switcher: Table | Board | Calendar */}
+          {/* View Switcher: Table | Board | Calendar | Workload */}
           <div className="tsk-view-switcher">
             <button
               className={`tsk-view-btn ${activeView === 'table' ? 'active' : ''}`}
@@ -1053,6 +1197,12 @@ export default function Tasks({ isEmbedded = false } = {}) {
               onClick={() => setActiveView('calendar')}
             >
               <Icons.Calendar /> Calendar
+            </button>
+            <button
+              className={`tsk-view-btn ${activeView === 'workload' ? 'active' : ''}`}
+              onClick={() => setActiveView('workload')}
+            >
+              Workload & Analytics
             </button>
           </div>
 
@@ -1337,6 +1487,9 @@ export default function Tasks({ isEmbedded = false } = {}) {
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', whiteSpace: 'nowrap' }}>
                         <span>{formatDate(task.dueDate)}</span>
                         {task.isOverdue && <span className="tsk-overdue-tag">OVERDUE</span>}
+                        {task.escalation?.isEscalated && (
+                          <span className="tsk-escalated-pill">Escalated {task.escalation.level}</span>
+                        )}
                       </div>
                     </td>
                     <td>
@@ -1345,10 +1498,10 @@ export default function Tasks({ isEmbedded = false } = {}) {
                       </span>
                     </td>
                     <td>
-                      {/* One clearly aligned Actions column with readable text buttons, NO three-dot menu, NO icons */}
+                      {/* One clearly aligned Actions column with readable text buttons */}
                       <div className="tsk-actions-row">
                         <button className="tsk-action-btn primary" onClick={() => loadTaskWorkspace(task._id)}>
-                          View Details
+                          Manage Task
                         </button>
                         <button className="tsk-action-btn" onClick={() => openEditModal(task)}>
                           Edit Task
@@ -1443,6 +1596,12 @@ export default function Tasks({ isEmbedded = false } = {}) {
                           </span>
                         </div>
                         <div className="tsk-kanban-actions" onClick={(e) => e.stopPropagation()}>
+                          <button
+                            className="tsk-action-btn primary"
+                            onClick={() => loadTaskWorkspace(task._id)}
+                          >
+                            Manage Task
+                          </button>
                           {colStatus !== 'In Progress' && (
                             <button
                               className="tsk-action-btn"
@@ -1537,6 +1696,201 @@ export default function Tasks({ isEmbedded = false } = {}) {
         </div>
       )}
 
+      {/* ── VIEW 4: DEPARTMENT & EMPLOYEE WORKLOAD ANALYTICS ── */}
+      {activeView === 'workload' && (
+        <div className="tsk-workload-wrap">
+          {workloadLoading || !workloadData ? (
+            <div className="tsk-detail-card" style={{ textAlign: 'center', padding: '2rem', color: '#64748b' }}>
+              Loading live department & employee workload analytics from MongoDB...
+            </div>
+          ) : (
+            <>
+              <div className="tsk-workload-summary">
+                <div className="tsk-workload-stat">
+                  <span>Active Tasks</span>
+                  <strong>{workloadData.summary?.totalActive || 0}</strong>
+                </div>
+                <div className="tsk-workload-stat">
+                  <span>Completion Rate</span>
+                  <strong style={{ color: '#059669' }}>{workloadData.summary?.avgCompletionRate || 0}%</strong>
+                </div>
+                <div className="tsk-workload-stat">
+                  <span>Overdue / Blocked</span>
+                  <strong style={{ color: '#dc2626' }}>
+                    {workloadData.summary?.overdueCount || 0} / {workloadData.summary?.blockedCount || 0}
+                  </strong>
+                </div>
+                <div className="tsk-workload-stat">
+                  <span>Active Escalations</span>
+                  <strong style={{ color: '#b91c1c' }}>{workloadData.summary?.escalatedCount || 0}</strong>
+                </div>
+                <div className="tsk-workload-stat">
+                  <span>Logged / Estimated Hrs</span>
+                  <strong>
+                    {workloadData.summary?.totalLoggedHours || 0} / {workloadData.summary?.totalEstimatedHours || 0}h
+                  </strong>
+                </div>
+              </div>
+
+              {/* Department-Wise Task Allocation */}
+              <div className="tsk-detail-card">
+                <div className="tsk-detail-card-title">
+                  <span>Department-Wise Task Allocation</span>
+                  <button className="tsk-btn tsk-btn-sm tsk-btn-secondary" onClick={fetchWorkloadAnalytics}>
+                    Refresh Analytics
+                  </button>
+                </div>
+                <div className="tsk-dept-grid">
+                  {(workloadData.departmentSummary || []).map((dept) => (
+                    <div key={dept.department} className="tsk-dept-card">
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <strong style={{ fontSize: '0.92rem', color: '#0f172a' }}>{dept.department}</strong>
+                        <span style={{ fontSize: '0.74rem', fontWeight: 700, color: '#2563eb' }}>
+                          {dept.completionRate}% done
+                        </span>
+                      </div>
+                      <div className="tsk-progress-bg">
+                        <div className="tsk-progress-fill" style={{ width: `${dept.completionRate}%` }}></div>
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.75rem', color: '#475569' }}>
+                        <span>Active: <strong>{dept.active}</strong> / Total: <strong>{dept.total}</strong></span>
+                        <span>Overdue: <strong style={{ color: dept.overdue > 0 ? '#dc2626' : undefined }}>{dept.overdue}</strong></span>
+                      </div>
+                      <div style={{ display: 'flex', gap: '0.4rem', marginTop: '0.2rem' }}>
+                        <button
+                          className="tsk-action-btn"
+                          onClick={() => {
+                            setDeptFilter(dept.department);
+                            setActiveView('table');
+                            setPage(1);
+                          }}
+                        >
+                          View Dept Tasks
+                        </button>
+                        <button
+                          className="tsk-action-btn primary"
+                          onClick={() => {
+                            openCreateModal();
+                            setFormData((prev) => ({
+                              ...prev,
+                              assignmentType: 'Department',
+                              department: dept.department,
+                            }));
+                          }}
+                        >
+                          + Allocate
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Employee-Wise Workload & Productivity */}
+              <div className="tsk-detail-card">
+                <h3 className="tsk-detail-card-title">Employee Workload & Productivity</h3>
+                <div className="tsk-table-container" style={{ marginTop: '0.5rem' }}>
+                  <table className="tsk-table">
+                    <thead>
+                      <tr>
+                        <th>Employee</th>
+                        <th>Department</th>
+                        <th>Active</th>
+                        <th>In Review</th>
+                        <th>Completed</th>
+                        <th>Overdue</th>
+                        <th>Logged Hrs</th>
+                        <th>Completion %</th>
+                        <th>Capacity</th>
+                        <th>Action</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(workloadData.employeeWorkload || []).map((emp) => (
+                        <tr key={emp.userId}>
+                          <td>
+                            <div style={{ display: 'flex', flexDirection: 'column' }}>
+                              <strong>{emp.name}</strong>
+                              <span style={{ fontSize: '0.72rem', color: '#64748b' }}>{emp.designation}</span>
+                            </div>
+                          </td>
+                          <td>{emp.department}</td>
+                          <td><strong>{emp.active}</strong></td>
+                          <td>{emp.inReview}</td>
+                          <td>{emp.completed}</td>
+                          <td style={{ color: emp.overdue > 0 ? '#dc2626' : undefined, fontWeight: emp.overdue > 0 ? 700 : undefined }}>
+                            {emp.overdue}
+                          </td>
+                          <td>{emp.loggedHours}h</td>
+                          <td>{emp.completionRate}%</td>
+                          <td>
+                            <span className={`tsk-util-badge ${emp.utilizationStatus.toLowerCase()}`}>
+                              {emp.utilizationStatus}
+                            </span>
+                          </td>
+                          <td>
+                            <div className="tsk-actions-row">
+                              <button
+                                className="tsk-action-btn"
+                                onClick={() => {
+                                  setAssigneeFilter(emp.userId);
+                                  setActiveView('table');
+                                  setPage(1);
+                                }}
+                              >
+                                Tasks
+                              </button>
+                              <button
+                                className="tsk-action-btn primary"
+                                onClick={() => {
+                                  openCreateModal();
+                                  setFormData((prev) => ({
+                                    ...prev,
+                                    assignmentType: 'Individual',
+                                    department: emp.department,
+                                    assignedTo: [emp.userId],
+                                  }));
+                                }}
+                              >
+                                Allocate
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {/* Active Escalations */}
+              {(workloadData.escalatedTasks || []).length > 0 && (
+                <div className="tsk-detail-card">
+                  <h3 className="tsk-detail-card-title" style={{ color: '#b91c1c' }}>
+                    Active Escalated Tasks ({workloadData.escalatedTasks.length})
+                  </h3>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', marginTop: '0.5rem' }}>
+                    {workloadData.escalatedTasks.map((et) => (
+                      <div key={et._id} className="tsk-escalation-banner">
+                        <div>
+                          <strong>{et.taskId}: {et.title}</strong>
+                          <div style={{ fontSize: '0.76rem' }}>
+                            Level: <strong>{et.escalation?.level}</strong> • Assignee: {et.assignedToName} • Reason: {et.escalation?.reason}
+                          </div>
+                        </div>
+                        <button className="tsk-action-btn primary" onClick={() => loadTaskWorkspace(et._id)}>
+                          Manage Task
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      )}
+
       {/* ── PAGINATION (Table View) ── */}
       {activeView === 'table' && (
         <div className="tsk-pagination">
@@ -1569,6 +1923,9 @@ export default function Tasks({ isEmbedded = false } = {}) {
         </div>
       )}
 
+      {/* ── MODALS (Rendered in Portal above Topbar/Sidebar stacking context) ── */}
+      {typeof document !== 'undefined' && createPortal(
+        <>
       {/* ── CREATE / EDIT TASK MODAL ── */}
       {showCreateModal && (
         <div className="tsk-modal-overlay">
@@ -2112,6 +2469,20 @@ export default function Tasks({ isEmbedded = false } = {}) {
               {/* TAB 1: OVERVIEW */}
               {workspaceTab === 'overview' && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                  {selectedTask.escalation?.isEscalated && (
+                    <div className="tsk-escalation-banner">
+                      <div>
+                        <strong>ESCALATED ({selectedTask.escalation.level})</strong>
+                        <div style={{ fontSize: '0.78rem', marginTop: '0.2rem' }}>
+                          Reason: {selectedTask.escalation.reason}
+                          {selectedTask.escalation.escalatedToName ? ` • Escalated to: ${selectedTask.escalation.escalatedToName}` : ''}
+                        </div>
+                      </div>
+                      <button className="tsk-btn tsk-btn-sm tsk-btn-primary" onClick={() => handleResolveEscalation(selectedTask)}>
+                        Resolve Escalation
+                      </button>
+                    </div>
+                  )}
                   <div className="tsk-detail-card">
                     <h3 className="tsk-detail-card-title">Key Information</h3>
                     <div className="tsk-info-grid">
@@ -2204,6 +2575,45 @@ export default function Tasks({ isEmbedded = false } = {}) {
               {/* TAB 2: ASSIGNEES & RESPONSIBILITIES */}
               {workspaceTab === 'assignees' && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                  <div className="tsk-detail-card">
+                    <h3 className="tsk-detail-card-title">Quick Reassign / Department Allocation</h3>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '0.6rem', marginTop: '0.5rem' }}>
+                      <select
+                        className="tsk-select"
+                        value={quickAssign.assignmentType}
+                        onChange={(e) => setQuickAssign({ ...quickAssign, assignmentType: e.target.value })}
+                      >
+                        <option value="Individual">Individual</option>
+                        <option value="Team">Team / Group</option>
+                        <option value="Department">Department</option>
+                      </select>
+                      <select
+                        className="tsk-select"
+                        value={quickAssign.department}
+                        onChange={(e) => setQuickAssign({ ...quickAssign, department: e.target.value })}
+                      >
+                        <option value="">-- Select Department --</option>
+                        {departmentsList.map((d) => (
+                          <option key={d} value={d}>{d}</option>
+                        ))}
+                      </select>
+                      <select
+                        className="tsk-select"
+                        value={quickAssign.assignedToId}
+                        onChange={(e) => setQuickAssign({ ...quickAssign, assignedToId: e.target.value })}
+                      >
+                        <option value="">-- Select Employee --</option>
+                        {users.map((u) => (
+                          <option key={u._id} value={u._id}>
+                            {`${u.firstName || ''} ${u.lastName || ''}`.trim() || u.name || u.email}
+                          </option>
+                        ))}
+                      </select>
+                      <button className="tsk-btn tsk-btn-sm tsk-btn-primary" onClick={handleQuickReassign}>
+                        Save Allocation
+                      </button>
+                    </div>
+                  </div>
                   {selectedTask.assignmentType === 'Individual' ? (
                     <div className="tsk-detail-card">
                       <h3 className="tsk-detail-card-title">Assigned Employee</h3>
@@ -2409,6 +2819,68 @@ export default function Tasks({ isEmbedded = false } = {}) {
                       </p>
                     )}
                   </div>
+
+                  {/* Task Dependencies */}
+                  <div className="tsk-detail-card">
+                    <h3 className="tsk-detail-card-title">Task Dependencies ({selectedTask.dependencies?.length || 0})</h3>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginTop: '0.5rem' }}>
+                      <select
+                        className="tsk-select"
+                        value={depForm.dependencyType}
+                        onChange={(e) => setDepForm({ ...depForm, dependencyType: e.target.value })}
+                      >
+                        <option value="Blocks">Blocks</option>
+                        <option value="Blocked By">Blocked By</option>
+                        <option value="Related">Related</option>
+                      </select>
+                      <select
+                        className="tsk-select"
+                        style={{ flex: 1, minWidth: '200px' }}
+                        value={depForm.dependsOnTaskId}
+                        onChange={(e) => setDepForm({ ...depForm, dependsOnTaskId: e.target.value })}
+                      >
+                        <option value="">-- Select Linked Task --</option>
+                        {tasks
+                          .filter((t) => String(t._id) !== String(selectedTask._id))
+                          .map((t) => (
+                            <option key={t._id} value={t._id}>
+                              {t.taskId || ''}: {t.title} ({t.status})
+                            </option>
+                          ))}
+                      </select>
+                      <button
+                        className="tsk-btn tsk-btn-sm tsk-btn-primary"
+                        disabled={!depForm.dependsOnTaskId}
+                        onClick={handleAddDependency}
+                      >
+                        + Add Dependency
+                      </button>
+                    </div>
+
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', marginTop: '0.75rem' }}>
+                      {selectedTask.dependencies && selectedTask.dependencies.length > 0 ? (
+                        selectedTask.dependencies.map((dep, idx) => {
+                          const depId = dep.dependsOnTaskId?._id || dep.dependsOnTaskId;
+                          return (
+                            <div key={idx} className="tsk-dep-row">
+                              <div>
+                                <span className="tsk-type-pill" style={{ marginRight: '0.5rem' }}>{dep.dependencyType}</span>
+                                <strong>{dep.dependsOnTaskId?.title || dep.taskTitle || 'Linked Task'}</strong>
+                                <span style={{ marginLeft: '0.5rem', fontSize: '0.74rem', color: '#64748b' }}>
+                                  ({dep.dependsOnTaskId?.status || dep.status || 'Active'})
+                                </span>
+                              </div>
+                              <button className="tsk-action-btn danger" onClick={() => handleRemoveDependency(depId)}>
+                                Remove
+                              </button>
+                            </div>
+                          );
+                        })
+                      ) : (
+                        <p style={{ margin: 0, color: '#64748b', fontSize: '0.8rem' }}>No task dependencies defined yet.</p>
+                      )}
+                    </div>
+                  </div>
                 </div>
               )}
 
@@ -2598,6 +3070,18 @@ export default function Tasks({ isEmbedded = false } = {}) {
                         onClick={() => setReviewDecisionModal({ open: true, task: selectedTask, decision: 'Changes Requested', notes: '' })}
                       >
                         Request Changes
+                      </button>
+                      <button
+                        className="tsk-action-btn danger"
+                        onClick={() => setReviewDecisionModal({ open: true, task: selectedTask, decision: 'Rejected', notes: '' })}
+                      >
+                        Reject Task
+                      </button>
+                      <button
+                        className="tsk-action-btn danger"
+                        onClick={() => setEscalateModal({ open: true, task: selectedTask, level: 'L1', escalatedTo: '', reason: '' })}
+                      >
+                        Escalate Task
                       </button>
                       <button
                         className="tsk-action-btn primary"
@@ -2914,6 +3398,7 @@ export default function Tasks({ isEmbedded = false } = {}) {
                 >
                   <option value="Approved">Approve (Mark Completed)</option>
                   <option value="Changes Requested">Request Changes (Reopen to In Progress)</option>
+                  <option value="Rejected">Reject Task (Mark Blocked)</option>
                 </select>
               </div>
               <div className="tsk-form-group">
@@ -3056,6 +3541,66 @@ export default function Tasks({ isEmbedded = false } = {}) {
         </div>
       )}
 
+      {/* ── SUB-MODAL: ESCALATE TASK ── */}
+      {escalateModal.open && (
+        <div className="tsk-modal-overlay">
+          <div className="tsk-modal" style={{ maxWidth: '440px' }}>
+            <div className="tsk-modal-header">
+              <h2>Escalate Task</h2>
+              <button className="tsk-btn tsk-btn-icon" onClick={() => setEscalateModal({ open: false, task: null, level: 'L1', escalatedTo: '', reason: '' })}>
+                <Icons.Close />
+              </button>
+            </div>
+            <div className="tsk-modal-body">
+              <div className="tsk-form-group">
+                <label>Escalation Level</label>
+                <select
+                  className="tsk-select"
+                  value={escalateModal.level}
+                  onChange={(e) => setEscalateModal({ ...escalateModal, level: e.target.value })}
+                >
+                  <option value="L1">L1 — Team Lead / Supervisor</option>
+                  <option value="L2">L2 — Department Head / HR</option>
+                  <option value="L3">L3 — Executive / Admin Escalation</option>
+                </select>
+              </div>
+              <div className="tsk-form-group">
+                <label>Escalate To (Manager / Admin)</label>
+                <select
+                  className="tsk-select"
+                  value={escalateModal.escalatedTo}
+                  onChange={(e) => setEscalateModal({ ...escalateModal, escalatedTo: e.target.value })}
+                >
+                  <option value="">-- Optional Recipient --</option>
+                  {users.map((u) => (
+                    <option key={u._id} value={u._id}>
+                      {`${u.firstName || ''} ${u.lastName || ''}`.trim() || u.name || u.email} ({u.department || 'Staff'})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="tsk-form-group">
+                <label>Escalation Reason <span className="req">*</span></label>
+                <textarea
+                  className="tsk-textarea"
+                  placeholder="Describe blocker, SLA breach, or urgent escalation context..."
+                  value={escalateModal.reason}
+                  onChange={(e) => setEscalateModal({ ...escalateModal, reason: e.target.value })}
+                />
+              </div>
+            </div>
+            <div className="tsk-modal-footer">
+              <button className="tsk-btn tsk-btn-secondary" onClick={() => setEscalateModal({ open: false, task: null, level: 'L1', escalatedTo: '', reason: '' })}>
+                Cancel
+              </button>
+              <button className="tsk-btn tsk-btn-danger" onClick={handleEscalateSubmit}>
+                Confirm Escalation
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* ── SUB-MODAL: DELETE CONFIRMATION ── */}
       {deleteConfirmModal.open && (
         <div className="tsk-modal-overlay">
@@ -3082,8 +3627,11 @@ export default function Tasks({ isEmbedded = false } = {}) {
           </div>
         </div>
       )}
+        </>,
+        document.body
+      )}
     </div>
   );
 
-  return isEmbedded ? content : <UserLayout pageTitle="My Tasks">{content}</UserLayout>;
+  return isEmbedded ? content : <Layout pageTitle={pageTitle}>{content}</Layout>;
 }

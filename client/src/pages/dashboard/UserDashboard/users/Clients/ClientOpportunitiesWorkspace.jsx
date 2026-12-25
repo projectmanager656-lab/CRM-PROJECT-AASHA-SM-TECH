@@ -364,6 +364,14 @@ export default function ClientOpportunitiesWorkspace({
           ? rawDeals
           : (Array.isArray(rawDeals?.deals) ? rawDeals.deals : []);
         setDeals(list);
+        const qp = new URLSearchParams(window.location.search);
+        const targetDealId = qp.get('dealId') || qp.get('id');
+        if (targetDealId) {
+          const matchedDeal = list.find((d) => String(d._id) === String(targetDealId));
+          if (matchedDeal) handleViewDeal(matchedDeal);
+        } else if (qp.get('action') === 'create') {
+          handleOpenAddModal();
+        }
       } else {
         setError(dealsRes.data?.message || 'Failed to load deals.');
       }
@@ -686,6 +694,8 @@ export default function ClientOpportunitiesWorkspace({
     try {
       const res = await apiClient.post('/bd/handovers', {
         dealId: handoverDeal._id,
+        isSubmit: true,
+        status: 'Submitted',
         projectName: handoverForm.projectName,
         finalAmount: Number(handoverForm.finalAmount) || handoverDeal.finalValue,
         scopeOfWork: handoverForm.scopeOfWork,

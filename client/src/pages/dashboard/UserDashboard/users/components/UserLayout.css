@@ -16,7 +16,7 @@
   position: sticky;
   top: 0;
   left: 0;
-  width: 250px;
+  width: 268px;
   background: #0B0F19;
   /* Premium dark background */
   color: #ffffff;
@@ -102,14 +102,25 @@
   align-items: center;
   gap: 10px;
   color: #94A3B8;
-  padding: 7px 10px;
+  padding: 8px 10px;
   border-radius: 6px;
   text-decoration: none;
-  font-size: 13px;
+  font-size: 14.5px;
   font-weight: 500;
+  line-height: 1.3;
   position: relative;
   transition: all 0.2s ease;
   background: transparent;
+}
+
+.user-nav-item .nav-item-text {
+  flex: 1;
+  min-width: 0;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  line-height: 1.3;
+  word-break: normal;
 }
 
 .user-nav-item::before {
@@ -130,8 +141,9 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 14px;
-  height: 14px;
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
   transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
@@ -266,6 +278,10 @@
   padding: 1rem 1rem 1.25rem;
   flex: 1;
   min-height: 0;
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
 .user-layout-title h1 {
@@ -509,17 +525,64 @@
   box-shadow: 0 12px 24px rgba(15, 23, 42, 0.03);
 }
 
+.user-topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.user-mobile-menu-btn {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  color: #0f172a;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.user-mobile-menu-btn svg {
+  width: 20px;
+  height: 20px;
+}
+
+.user-mobile-backdrop {
+  display: none;
+}
+
 @media (max-width: 900px) {
   .user-layout-shell {
     display: block;
+    overflow-y: auto;
+  }
+
+  .user-mobile-menu-btn {
+    display: inline-flex;
+  }
+
+  .user-mobile-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.55);
+    z-index: 110;
   }
 
   .user-layout-sidebar {
     position: fixed;
     left: -100%;
     top: 0;
-    z-index: 30;
+    z-index: 120;
     transition: left 0.25s ease;
+  }
+
+  .user-layout-sidebar.mobile-open {
+    left: 0;
   }
 
   .user-layout-content {
@@ -975,12 +1038,14 @@
 }
 
 .nav-item-text.it-nav-text {
+  flex: 1;
+  min-width: 0;
   font-size: clamp(14.8px, 1.6vh, 15.5px);
   letter-spacing: -0.01em;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  line-height: 1.2;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  line-height: 1.25;
 }
 
 /* ============================================================
@@ -990,7 +1055,7 @@
    ============================================================ */
 
 .user-layout-sidebar.finance-sidebar {
-  width: 270px;
+  width: 276px;
   background: #0B0F19;
   /* Deep dark slate matching HR Dashboard & Admin */
   color: #ffffff;
@@ -1089,7 +1154,7 @@
   box-sizing: border-box;
   border-radius: 6px;
   text-decoration: none;
-  font-size: 14.5px;
+  font-size: 15px;
   font-weight: 500;
   line-height: 1.3;
   position: relative;
@@ -1097,7 +1162,7 @@
   background: transparent !important;
   border: none;
   border-left: 3.5px solid transparent;
-  white-space: nowrap;
+  white-space: normal;
 }
 
 .user-nav-item.fin-nav-item::before {
@@ -1153,9 +1218,12 @@
 
 /* Menu Text */
 .nav-item-text.fin-nav-text {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  flex: 1;
+  min-width: 0;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
   letter-spacing: -0.01em;
-  font-size: 14.5px;
+  font-size: 15px;
+  line-height: 1.3;
 }

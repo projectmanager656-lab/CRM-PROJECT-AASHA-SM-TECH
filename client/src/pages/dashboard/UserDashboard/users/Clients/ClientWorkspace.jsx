@@ -65,6 +65,11 @@ export default function ClientWorkspace({ clientId, onBack, onClientUpdated }) {
   const [showMeetingModal, setShowMeetingModal] = useState(false);
   const [showNoteModal, setShowNoteModal] = useState(false);
 
+  // Client Tasks & Documents state
+  const [clientTaskForm, setClientTaskForm] = useState({ title: '', priority: 'Medium', dueDate: '', assignedTo: '', description: '' });
+  const [clientDocCategory, setClientDocCategory] = useState('Contract / MSA');
+  const [clientDocFile, setClientDocFile] = useState(null);
+
   // Business Growth Assistant (AI Recommendations for this client)
   const [workspaceAssistantAction, setWorkspaceAssistantAction] = useState('strategy');
   const [workspaceAssistantRec, setWorkspaceAssistantRec] = useState(null);
@@ -638,21 +643,101 @@ export default function ClientWorkspace({ clientId, onBack, onClientUpdated }) {
   const handleUpdateOwner = async (e) => {
     e.preventDefault();
     if (!ownerForm.ownerId) {
-      setActionError('Please select a new BD representative.');
+      setActionError('Please select a BD representative or choose Unassigned.');
       return;
     }
     setActionLoading(true);
     try {
-      await apiClient.patch(`/bd/clients/${clientId}/owner`, ownerForm);
-      showToast('Account owner reassigned.');
+      const payload = ownerForm.ownerId === 'unassigned'
+        ? { unassign: true, reason: ownerForm.reason || 'Moved to Unassigned Admin Queue' }
+        : ownerForm;
+      await apiClient.patch(`/bd/clients/${clientId}/owner`, payload);
+      showToast(ownerForm.ownerId === 'unassigned' ? 'Client moved to Unassigned Admin Queue.' : 'Account owner reassigned.');
       setShowOwnerModal(false);
       loadClientDetails();
       loadTimeline();
       if (onClientUpdated) onClientUpdated();
     } catch (err) {
-      setActionError(err.response?.data?.message || 'Failed to reassign owner.');
+      setActionError(err.response?.data?.message || 'Failed to update owner.');
     } finally {
       setActionLoading(false);
+    }
+  };
+
+  const handleCreateClientTask = async (e) => {
+    e.preventDefault();
+    if (!clientTaskForm.title.trim()) return;
+    setActionLoading(true);
+    try {
+      await apiClient.post(`/bd/clients/${clientId}/tasks`, clientTaskForm);
+      setClientTaskForm({ title: '', priority: 'Medium', dueDate: '', assignedTo: '', description: '' });
+      showToast('Client task created.');
+      loadClientDetails();
+      if (onClientUpdated) onClientUpdated();
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed to create client task.');
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handleClientTaskStatus = async (taskId, status) => {
+    try {
+      await apiClient.patch(`/bd/clients/${clientId}/tasks/${taskId}`, { status });
+      showToast(`Task marked as ${status}.`);
+      loadClientDetails();
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed to update task.');
+    }
+  };
+
+  const handleUploadClientDocument = async (e) => {
+    e.preventDefault();
+    if (!clientDocFile) return;
+    setActionLoading(true);
+    try {
+      const fd = new FormData();
+      fd.append('file', clientDocFile);
+      fd.append('category', clientDocCategory);
+      fd.append('name', clientDocFile.name);
+      await apiClient.post(`/bd/clients/${clientId}/attachments`, fd, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+      setClientDocFile(null);
+      showToast('Client document uploaded.');
+      loadClientDetails();
+      if (onClientUpdated) onClientUpdated();
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed to upload client document.');
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handleDownloadClientDocument = async (att) => {
+    try {
+      const res = await apiClient.get(`/bd/clients/${clientId}/attachments/${att._id}`, { responseType: 'blob' });
+      const url = window.URL.createObjectURL(new Blob([res.data]));
+      const link = document.createElement('a');
+      link.href = url;
+      link.setAttribute('download', att.name || 'client-document');
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed to download document.');
+    }
+  };
+
+  const handleDeleteClientDocument = async (attId) => {
+    if (!window.confirm('Delete this client document?')) return;
+    try {
+      await apiClient.delete(`/bd/clients/${clientId}/attachments/${attId}`);
+      showToast('Document removed.');
+      loadClientDetails();
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed to delete document.');
     }
   };
 
@@ -732,6 +817,9 @@ export default function ClientWorkspace({ clientId, onBack, onClientUpdated }) {
   const activities = Array.isArray(data?.activities) ? data.activities : [];
   const meetings = Array.isArray(data?.meetings) ? data.meetings : [];
   const handovers = Array.isArray(data?.handovers) ? data.handovers : [];
+  const clientTasks = Array.isArray(data?.tasks) ? data.tasks : [];
+  const clientAttachments = Array.isArray(data?.attachments) ? data.attachments : (Array.isArray(client.attachments) ? client.attachments : []);
+  const ownershipHistory = Array.isArray(data?.ownershipHistory) ? data.ownershipHistory : (Array.isArray(client.ownershipHistory) ? client.ownershipHistory : []);
   const financeSummary = data?.financeSummary || {};
 
   const now = new Date();
@@ -874,6 +962,7 @@ export default function ClientWorkspace({ clientId, onBack, onClientUpdated }) {
           { id: 'opportunities', label: `Deals & Opportunities (${deals.length})` },
           { id: 'projects', label: `Projects & Handover (${projects.length + handovers.length})` },
           { id: 'finance', label: `Finance & Payments (${invoices.length})` },
+          { id: 'tasks-docs', label: `Tasks & Documents (${clientTasks.length + clientAttachments.length})` },
           { id: 'notes', label: `Notes & Audit History (${crmNotesList.length + clientHistory.length})` },
           { id: 'assistant', label: '🤖 AI Growth Assistant' },
         ].map((tab) => (
@@ -1914,6 +2003,135 @@ export default function ClientWorkspace({ clientId, onBack, onClientUpdated }) {
         )}
 
         {/* ========================================================
+            TAB 8B: TASKS & DOCUMENTS
+            ======================================================== */}
+        {activeTab === 'tasks-docs' && (
+          <div className="client-tab-container" style={{ display: 'flex', flexDirection: 'column', gap: '2rem' }}>
+            <div>
+              <div className="client-tab-header-action">
+                <div>
+                  <h3 style={{ margin: 0, fontSize: '1.1rem', color: '#0f172a' }}>Client Tasks &amp; Action Items ({clientTasks.length})</h3>
+                  <p style={{ margin: '0.2rem 0 0 0', fontSize: '0.8rem', color: '#64748b' }}>
+                    Assign follow-through deliverables and account tasks persisted in MongoDB.
+                  </p>
+                </div>
+              </div>
+              <form onSubmit={handleCreateClientTask} style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '0.65rem', background: '#f8fafc', padding: '0.9rem', borderRadius: '10px', border: '1px solid #e2e8f0', marginBottom: '1rem' }}>
+                <input
+                  type="text"
+                  required
+                  placeholder="Task title (e.g. Send Q1 renewal contract)..."
+                  value={clientTaskForm.title}
+                  onChange={(e) => setClientTaskForm({ ...clientTaskForm, title: e.target.value })}
+                  className="client-form-input"
+                  style={{ gridColumn: 'span 2' }}
+                />
+                <select
+                  value={clientTaskForm.assignedTo}
+                  onChange={(e) => setClientTaskForm({ ...clientTaskForm, assignedTo: e.target.value })}
+                  className="client-form-input"
+                >
+                  <option value="">Account Owner / Me</option>
+                  {employees.map((emp) => (
+                    <option key={emp._id} value={emp._id}>{emp.firstName} {emp.lastName}</option>
+                  ))}
+                </select>
+                <div style={{ display: 'flex', gap: '0.5rem' }}>
+                  <input
+                    type="date"
+                    value={clientTaskForm.dueDate}
+                    onChange={(e) => setClientTaskForm({ ...clientTaskForm, dueDate: e.target.value })}
+                    className="client-form-input"
+                  />
+                  <button type="submit" disabled={actionLoading} className="client-btn client-btn-primary">
+                    Add Task
+                  </button>
+                </div>
+              </form>
+
+              {clientTasks.length === 0 ? (
+                <div className="client-empty-state" style={{ padding: '1.5rem' }}>
+                  <p style={{ margin: 0, color: '#64748b', fontSize: '0.85rem' }}>No tasks created for this client yet.</p>
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
+                  {clientTasks.map((t) => (
+                    <div key={t._id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.75rem 1rem', borderRadius: '8px', border: '1px solid #e2e8f0', background: '#ffffff' }}>
+                      <div>
+                        <strong style={{ fontSize: '0.88rem', color: '#0f172a' }}>{t.title}</strong>
+                        <div style={{ fontSize: '0.75rem', color: '#64748b' }}>
+                          {t.taskId} • Priority: {t.priority} • Assignee: {t.assignedToName || 'Unassigned'} {t.dueDate ? `• Due: ${formatDate(t.dueDate)}` : ''}
+                        </div>
+                      </div>
+                      <select
+                        value={t.status}
+                        onChange={(e) => handleClientTaskStatus(t._id, e.target.value)}
+                        className="client-form-input"
+                        style={{ width: 'auto', minWidth: '130px' }}
+                      >
+                        <option value="To Do">To Do</option>
+                        <option value="In Progress">In Progress</option>
+                        <option value="In Review">In Review</option>
+                        <option value="Completed">Completed</option>
+                        <option value="Blocked">Blocked</option>
+                      </select>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div>
+              <div className="client-tab-header-action">
+                <div>
+                  <h3 style={{ margin: 0, fontSize: '1.1rem', color: '#0f172a' }}>Client Documents, Contracts &amp; Agreements ({clientAttachments.length})</h3>
+                  <p style={{ margin: '0.2rem 0 0 0', fontSize: '0.8rem', color: '#64748b' }}>
+                    Upload signed MSAs, SLAs, SOWs, NDAs, and billing documents securely.
+                  </p>
+                </div>
+              </div>
+              <form onSubmit={handleUploadClientDocument} style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', flexWrap: 'wrap', background: '#f8fafc', padding: '0.9rem', borderRadius: '10px', border: '1px solid #e2e8f0', marginBottom: '1rem' }}>
+                <select value={clientDocCategory} onChange={(e) => setClientDocCategory(e.target.value)} className="client-form-input" style={{ maxWidth: '220px' }}>
+                  <option value="Contract / MSA">Contract / MSA</option>
+                  <option value="Signed SOW">Signed SOW</option>
+                  <option value="NDA / Compliance">NDA / Compliance</option>
+                  <option value="Commercial Proposal">Commercial Proposal</option>
+                  <option value="Tax / KYC">Tax / KYC</option>
+                  <option value="Other">Other</option>
+                </select>
+                <input type="file" onChange={(e) => setClientDocFile(e.target.files?.[0] || null)} style={{ flex: '1 1 220px' }} />
+                <button type="submit" disabled={actionLoading || !clientDocFile} className="client-btn client-btn-primary">
+                  Upload Document
+                </button>
+              </form>
+
+              {clientAttachments.length === 0 ? (
+                <div className="client-empty-state" style={{ padding: '1.5rem' }}>
+                  <p style={{ margin: 0, color: '#64748b', fontSize: '0.85rem' }}>No client documents attached yet.</p>
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
+                  {clientAttachments.map((att) => (
+                    <div key={att._id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.75rem 1rem', borderRadius: '8px', border: '1px solid #e2e8f0', background: '#ffffff' }}>
+                      <div>
+                        <strong style={{ fontSize: '0.86rem', color: '#0f172a' }}>{att.name}</strong>
+                        <div style={{ fontSize: '0.74rem', color: '#64748b' }}>
+                          {att.category} • {Math.max(1, Math.round((att.size || 0) / 1024))} KB • Uploaded by {att.uploadedByName || 'User'} on {formatDateTime(att.uploadedAt)}
+                        </div>
+                      </div>
+                      <div style={{ display: 'flex', gap: '0.5rem' }}>
+                        <button type="button" className="client-btn-sm" onClick={() => handleDownloadClientDocument(att)}>Download</button>
+                        <button type="button" className="client-btn-sm" style={{ color: '#dc2626', borderColor: '#fecaca' }} onClick={() => handleDeleteClientDocument(att._id)}>Delete</button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* ========================================================
             TAB 9: NOTES, DOCUMENTS & AUDIT HISTORY (Section 5.I)
             ======================================================== */}
         {activeTab === 'notes' && (
@@ -1967,7 +2185,39 @@ export default function ClientWorkspace({ clientId, onBack, onClientUpdated }) {
               )}
             </div>
 
-            {/* 2. System Audit Trail */}
+            {/* 2. Ownership History */}
+            {ownershipHistory.length > 0 && (
+              <div style={{ marginBottom: '2rem' }}>
+                <div className="client-tab-header-action">
+                  <div>
+                    <h3 style={{ margin: 0, fontSize: '1.1rem', color: '#0f172a' }}>Ownership &amp; Assignment History</h3>
+                    <p style={{ margin: '0.2rem 0 0 0', fontSize: '0.8rem', color: '#64748b' }}>
+                      Complete log of account assignments, reassignments, and Admin Queue transfers.
+                    </p>
+                  </div>
+                </div>
+                <div className="client-history-list">
+                  {ownershipHistory.map((oh, idx) => (
+                    <div key={idx} className="client-history-item">
+                      <div className="client-history-dot" />
+                      <div className="client-history-content">
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <strong style={{ fontSize: '0.875rem', color: '#0f172a' }}>
+                            Assigned To: {oh.assignedToName || 'Unassigned (Admin Queue)'}
+                          </strong>
+                          <span style={{ fontSize: '0.75rem', color: '#64748b' }}>{formatDateTime(oh.assignedAt)}</span>
+                        </div>
+                        <p style={{ margin: '0.2rem 0 0 0', fontSize: '0.8rem', color: '#475569' }}>
+                          Reason: {oh.reason || 'N/A'} • By: {oh.assignedByName || 'Admin'}
+                        </p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* 3. System Audit Trail */}
             <div>
               <div className="client-tab-header-action">
                 <div>
@@ -2927,6 +3177,7 @@ export default function ClientWorkspace({ clientId, onBack, onClientUpdated }) {
                     required
                   >
                     <option value="">Select Representative...</option>
+                    <option value="unassigned">Unassigned (Move to Admin Queue)</option>
                     {employees.map((emp) => (
                       <option key={emp._id} value={emp._id}>
                         {emp.firstName} {emp.lastName} ({emp.designation || 'BD'})

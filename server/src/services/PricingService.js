@@ -4,6 +4,18 @@ import ServiceCatalog from '../models/ServiceCatalog.js';
 import Deal from '../models/Deal.js';
 import Proposal from '../models/Proposal.js';
 import Client from '../models/Client.js';
+import { createForbiddenError } from '../utils/apiError.js';
+
+const assertPricingManager = (user = {}) => {
+  const role = String(user.role || '').toLowerCase();
+  if (['admin', 'super_admin'].includes(role)) return;
+  const rbac = String(user.rbacRoleKey || '').toLowerCase();
+  const desig = String(user.designation || '').toLowerCase();
+  const isMgr = /head|lead|manager|director|admin/i.test(desig) || /head|lead|manager|admin/i.test(rbac);
+  if (!isMgr) {
+    throw createForbiddenError('Only BD Managers or Admins can create, modify, approve, archive, or delete pricing rules');
+  }
+};
 
 // Decimal-safe rounding utility (2 decimal places)
 const round2 = (val) => {
@@ -285,6 +297,7 @@ class PricingService {
    * 6. CREATE A NEW PRICING RULE
    */
   async createPricingRule(payload, user = {}) {
+    assertPricingManager(user);
     const userName = user.name || user.email || 'Admin';
 
     // Validate slabs if present
@@ -328,6 +341,7 @@ class PricingService {
    * 7. UPDATE AN EXISTING PRICING RULE
    */
   async updatePricingRule(id, payload, user = {}) {
+    assertPricingManager(user);
     const userName = user.name || user.email || 'Admin';
     const rule = await PricingRule.findById(id);
     if (!rule) throw new Error('Pricing rule not found');
@@ -669,6 +683,7 @@ class PricingService {
    * 10. REVIEW RULE (Approve / Reject / Changes Requested)
    */
   async reviewRule(id, decisionData, user = {}) {
+    assertPricingManager(user);
     const { decision, comments = '', rejectionReason = '' } = decisionData;
     const reviewerName = user.name || user.email || 'Manager';
 
@@ -729,6 +744,7 @@ class PricingService {
    * 11. BULK UPDATE PRICING RULES (with change percentage, effective dates, status)
    */
   async bulkUpdateRules(ruleIds, updateData, user = {}) {
+    assertPricingManager(user);
     if (!Array.isArray(ruleIds) || ruleIds.length === 0) {
       throw new Error('No pricing rules selected for bulk operation');
     }
@@ -947,6 +963,7 @@ class PricingService {
    * 14. ARCHIVE / RESTORE / DELETE
    */
   async archiveRule(id, user = {}) {
+    assertPricingManager(user);
     const userName = user.name || user.email || 'Admin';
     const rule = await PricingRule.findById(id);
     if (!rule) throw new Error('Rule not found');
@@ -965,6 +982,7 @@ class PricingService {
   }
 
   async restoreRule(id, user = {}) {
+    assertPricingManager(user);
     const userName = user.name || user.email || 'Admin';
     const rule = await PricingRule.findById(id);
     if (!rule) throw new Error('Rule not found');
@@ -983,6 +1001,7 @@ class PricingService {
   }
 
   async deleteRulePermanently(id, user = {}) {
+    assertPricingManager(user);
     const rule = await PricingRule.findById(id);
     if (!rule) throw new Error('Rule not found');
     await PricingRule.findByIdAndDelete(id);

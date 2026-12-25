@@ -37,7 +37,7 @@ export class TargetController {
 
   // Genuine Recalculation against CRM Database Sources
   static recalculate = asyncHandler(async (req, res) => {
-    const updated = await TargetService.recalculateTarget(req.params.id);
+    const updated = await TargetService.recalculateTarget(req.params.id, req.user);
     res.json(successResponse(updated, 'Target recalculated against live CRM database records'));
   });
 

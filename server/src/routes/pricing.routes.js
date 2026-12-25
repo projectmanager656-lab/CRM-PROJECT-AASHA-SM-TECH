@@ -1,11 +1,20 @@
 import { Router } from 'express';
 import { PricingController } from '../controllers/PricingController.js';
-import { authenticateToken } from '../middleware/auth.middleware.js';
+import { authenticateToken, authorizeDepartment, isBDDepartment } from '../middleware/auth.middleware.js';
 
 const router = Router();
 
-// Require authentication for all pricing endpoints
+// Require authentication & Business Development (or Admin) access for all pricing endpoints
 router.use(authenticateToken);
+router.use(
+  authorizeDepartment(
+    (dept, user) =>
+      isBDDepartment(dept) ||
+      String(user?.rbacRoleKey || '').toLowerCase().includes('bd') ||
+      String(user?.rbacRoleKey || '').toLowerCase().includes('sales'),
+    'Access denied: Business Development department or Admin role required'
+  )
+);
 
 // ── Dashboard Metrics & Overview ──
 router.get('/metrics', PricingController.getMetrics);

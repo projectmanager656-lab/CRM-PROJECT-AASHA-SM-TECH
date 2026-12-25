@@ -11,7 +11,7 @@ export default function BDDealsMaster({ isEmbedded = false, initialOpenAI = fals
   useEffect(() => {
     Promise.all([
       apiClient.get('/bd/clients', { params: { limit: 200 } }),
-      apiClient.get('/users', { params: { limit: 200 } }).catch(() => ({ data: { data: [] } })),
+      apiClient.get('/bd/employees').catch(() => ({ data: { data: [] } })),
     ])
       .then(([cRes, eRes]) => {
         if (cRes.data?.success) {

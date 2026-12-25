@@ -5,17 +5,49 @@ import Deal from '../models/Deal.js';
 import Task from '../models/Task.js';
 import Project from '../models/Project.js';
 import Lead from '../models/Lead.js';
-import { createNotFoundError, createValidationError } from '../utils/apiError.js';
+import { createForbiddenError, createNotFoundError, createValidationError } from '../utils/apiError.js';
 
-const isPrivilegedUser = (role, department) =>
-  ['admin', 'super_admin'].includes(role) ||
-  ['HR', 'HUMAN RESOURCES', 'MANAGEMENT', 'EXECUTIVE'].includes(String(department || '').toUpperCase());
+const isTargetManager = (user) => {
+  if (!user) return false;
+  const role = String(user.role || '').toLowerCase();
+  if (['admin', 'super_admin'].includes(role)) return true;
+  const dept = String(user.department || '').toUpperCase();
+  if (['HR', 'HUMAN RESOURCES', 'MANAGEMENT', 'EXECUTIVE'].includes(dept)) return true;
+  const desig = String(user.designation || '').toLowerCase();
+  const rbac = String(user.rbacRoleKey || '').toLowerCase();
+  return /head|lead|manager|director|admin|coordinator/i.test(desig) || /head|lead|manager|admin/i.test(rbac);
+};
+
+const canAccessTarget = (target, user) => {
+  if (!user) return true;
+  if (isTargetManager(user)) return true;
+  const uid = String(user.userId || user._id || '');
+  if (!uid) return false;
+  const assigned = (target.assignedTo || []).some((u) => String(u?._id || u) === uid);
+  const contrib = (target.memberContributions || []).some((m) => String(m.user?._id || m.user) === uid);
+  const owner = String(target.targetOwner?._id || target.targetOwner || '') === uid;
+  const creator = String(target.createdBy?._id || target.createdBy || '') === uid;
+  return assigned || contrib || owner || creator;
+};
+
+const isPrivilegedUser = (role, department, extraUser = null) =>
+  ['admin', 'super_admin'].includes(String(role || '').toLowerCase()) ||
+  ['HR', 'HUMAN RESOURCES', 'MANAGEMENT', 'EXECUTIVE'].includes(String(department || '').toUpperCase()) ||
+  (extraUser ? isTargetManager(extraUser) : false);
 
 export class TargetService {
   // ── 1. DASHBOARD SUMMARY METRICS ──────────────────────────────────────────
   static async getDashboardMetrics(query = {}, currentUser = null) {
     const userId = currentUser ? new mongoose.Types.ObjectId(currentUser.userId || currentUser._id) : null;
     const baseFilter = { isArchived: { $ne: true } };
+    if (currentUser && !isTargetManager(currentUser) && userId) {
+      baseFilter.$or = [
+        { assignedTo: userId },
+        { targetOwner: userId },
+        { 'memberContributions.user': userId },
+        { createdBy: userId },
+      ];
+    }
 
     const [
       totalTargets,
@@ -139,6 +171,15 @@ export class TargetService {
       filter.isArchived = { $ne: true };
     }
 
+    if (currentUser && !isTargetManager(currentUser) && userId) {
+      filter.$or = [
+        { assignedTo: userId },
+        { targetOwner: userId },
+        { 'memberContributions.user': userId },
+        { createdBy: userId },
+      ];
+    }
+
     // Quick filters
     if (quickFilter) {
       if (quickFilter === 'myTargets' && userId) {
@@ -259,6 +300,9 @@ export class TargetService {
 
     if (!target) {
       throw createNotFoundError('Target not found');
+    }
+    if (currentUser && !canAccessTarget(target, currentUser)) {
+      throw createForbiddenError('Access denied: you do not have permission to view this target');
     }
 
     const now = new Date();
@@ -511,9 +555,12 @@ export class TargetService {
   }
 
   // ── 6. MEASUREMENT ENGINE: RECALCULATE TARGET FROM CRM SOURCES ────────────
-  static async recalculateTarget(id) {
+  static async recalculateTarget(id, currentUser = null) {
     const target = await Target.findById(id);
     if (!target) throw createNotFoundError('Target not found');
+    if (currentUser && !canAccessTarget(target, currentUser)) {
+      throw createForbiddenError('Access denied: you do not have permission to recalculate this target');
+    }
 
     let computedSourceValue = 0;
     const start = target.startDate ? new Date(target.startDate) : new Date(target.year, 0, 1);
@@ -574,7 +621,10 @@ export class TargetService {
       };
 
       if (assigneeIds.length > 0) {
-        prjQuery.manager = { $in: assigneeIds };
+        prjQuery.$or = [
+          { owner: { $in: assigneeIds } },
+          { sharedWith: { $in: assigneeIds } },
+        ];
       }
 
       const deliveredCount = await Project.countDocuments(prjQuery);
@@ -589,7 +639,10 @@ export class TargetService {
       };
 
       if (assigneeIds.length > 0) {
-        leadQuery.assignedTo = { $in: assigneeIds };
+        leadQuery.$or = [
+          { owner: { $in: assigneeIds } },
+          { sharedWith: { $in: assigneeIds } },
+        ];
       }
 
       const convertedCount = await Lead.countDocuments(leadQuery);
@@ -626,7 +679,7 @@ export class TargetService {
     const currentUserId = currentUser.userId || currentUser._id;
     const currentUserName = `${currentUser.firstName || ''} ${currentUser.lastName || ''}`.trim() || currentUser.name || currentUser.email || 'User';
 
-    const isAutoApproved = isPrivilegedUser(currentUser.role, currentUser.department);
+    const isAutoApproved = isPrivilegedUser(currentUser.role, currentUser.department, currentUser);
 
     const adjustment = {
       adjustmentId: `ADJ-${Date.now()}-${Math.random().toString(36).slice(-4)}`,
@@ -661,6 +714,9 @@ export class TargetService {
   }
 
   static async reviewAdjustment(targetId, adjustmentId, decision, reviewNotes, currentUser) {
+    if (!isTargetManager(currentUser)) {
+      throw createForbiddenError('Only Managers or Admins can approve or reject target adjustments');
+    }
     const target = await Target.findById(targetId);
     if (!target) throw createNotFoundError('Target not found');
 
@@ -694,6 +750,9 @@ export class TargetService {
 
   // ── 8. TARGET GOVERNANCE & APPROVAL WORKFLOW ──────────────────────────────
   static async reviewTarget(targetId, decision, notes, currentUser) {
+    if (!isTargetManager(currentUser)) {
+      throw createForbiddenError('Only Managers or Admins can review or approve targets');
+    }
     const target = await Target.findById(targetId);
     if (!target) throw createNotFoundError('Target not found');
 
@@ -831,6 +890,9 @@ export class TargetService {
 
   // ── 10. MEMBER CONTRIBUTIONS & ALLOCATION ─────────────────────────────────
   static async distributeTarget(targetId, distributions, currentUser) {
+    if (!isTargetManager(currentUser)) {
+      throw createForbiddenError('Only Managers or Admins can distribute target allocations');
+    }
     const target = await Target.findById(targetId);
     if (!target) throw createNotFoundError('Target not found');
 
@@ -902,8 +964,14 @@ export class TargetService {
 
   // ── 12. LIFECYCLE & STATE MANAGEMENT ──────────────────────────────────────
   static async lifecycleAction(targetId, action, notes, currentUser) {
+    if (['delete', 'archive', 'close_period'].includes(action) && !isTargetManager(currentUser)) {
+      throw createForbiddenError('Only Managers or Admins can delete, archive, or close targets');
+    }
     const target = await Target.findById(targetId);
     if (!target) throw createNotFoundError('Target not found');
+    if (!canAccessTarget(target, currentUser)) {
+      throw createForbiddenError('Access denied: you do not have permission to modify this target');
+    }
 
     const currentUserId = currentUser.userId || currentUser._id;
     const currentUserName = `${currentUser.firstName || ''} ${currentUser.lastName || ''}`.trim() || currentUser.name || currentUser.email || 'User';
@@ -951,6 +1019,9 @@ export class TargetService {
   // ── 13. BULK OPERATIONS ───────────────────────────────────────────────────
   static async bulkOperations(data, currentUser) {
     const { action, targetIds, status, department, assigneeId } = data;
+    if (action !== 'recalculate' && !isTargetManager(currentUser)) {
+      throw createForbiddenError('Only Managers or Admins can perform bulk status, archive, or reassignment actions');
+    }
     if (!Array.isArray(targetIds) || targetIds.length === 0) {
       throw createValidationError('No target IDs provided');
     }

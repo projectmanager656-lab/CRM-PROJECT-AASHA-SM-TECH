@@ -1,31 +1,78 @@
+import fs from 'fs';
+import path from 'path';
 import { Router } from 'express';
+import multer from 'multer';
 import { BDController } from '../controllers/BDController.js';
-import { authenticateToken } from '../middleware/auth.middleware.js';
+import { authenticateToken, authorizeDepartment, isBDDepartment, requireBdPermission } from '../middleware/auth.middleware.js';
+
+const leadAttachmentsDir = path.resolve('uploads/documents/leads');
+const clientAttachmentsDir = path.resolve('uploads/documents/clients');
+fs.mkdirSync(leadAttachmentsDir, { recursive: true });
+fs.mkdirSync(clientAttachmentsDir, { recursive: true });
+
+const leadUpload = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => cb(null, leadAttachmentsDir),
+    filename: (_req, file, cb) => {
+      const ext = path.extname(file.originalname).toLowerCase();
+      cb(null, `${Date.now()}-${Math.random().toString(36).slice(2, 8)}${ext}`);
+    },
+  }),
+  limits: { fileSize: 15 * 1024 * 1024 },
+});
+
+const clientUpload = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => cb(null, clientAttachmentsDir),
+    filename: (_req, file, cb) => {
+      const ext = path.extname(file.originalname).toLowerCase();
+      cb(null, `${Date.now()}-${Math.random().toString(36).slice(2, 8)}${ext}`);
+    },
+  }),
+  limits: { fileSize: 15 * 1024 * 1024 },
+});
 
 const router = Router();
 
-// All BD endpoints require valid authentication
+// All BD endpoints require valid authentication & Business Development (or Admin) access
 router.use(authenticateToken);
+router.use(
+  authorizeDepartment(
+    (dept, user) =>
+      isBDDepartment(dept) ||
+      String(user?.rbacRoleKey || '').toLowerCase().includes('bd') ||
+      String(user?.rbacRoleKey || '').toLowerCase().includes('sales'),
+    'Access denied: Business Development department or Admin role required'
+  )
+);
 
 // ── DASHBOARD ──────────────────────────────────────────────────────────────
-router.get('/dashboard/metrics', BDController.getDashboardMetrics);
+router.get('/dashboard/metrics', requireBdPermission('leads', 'view'), BDController.getDashboardMetrics);
 
-// ── LEAD MANAGEMENT (full CRUD) ────────────────────────────────────────────
-router.get('/leads/recommendations/overview', BDController.getLeadsRecommendationsOverview);
-router.post('/leads/ai/chat', BDController.handleLeadsAIChat);
-router.get('/leads', BDController.listLeads);
-router.post('/leads', BDController.createLead);
-router.get('/leads/:id', BDController.getLeadDetails);
-router.put('/leads/:id', BDController.updateLead);
-router.delete('/leads/:id', BDController.deleteLead);
-router.post('/leads/:id/recommendations', BDController.getLeadRecommendation);
-router.get('/leads/:id/recommendations', BDController.getLeadRecommendation);
-router.patch('/leads/:id/assign', BDController.assignLead);
-router.post('/leads/:id/assign', BDController.assignLead);
-router.patch('/leads/:id/qualify', BDController.qualifyLead);
-router.patch('/leads/:id/negotiate', BDController.recordNegotiation);
-router.patch('/leads/:id/won', BDController.markWon);
-router.patch('/leads/:id/lost', BDController.markLost);
+// ── LEAD MANAGEMENT (full CRUD + Duplicate + Bulk + Tasks + Attachments) ──
+router.get('/leads', requireBdPermission('leads', 'view'), BDController.listLeads);
+router.post('/leads', requireBdPermission('leads', 'create'), BDController.createLead);
+router.post('/leads/check-duplicate', requireBdPermission('leads', 'view'), BDController.checkLeadDuplicate);
+router.patch('/leads/bulk', requireBdPermission('leads', 'edit'), BDController.bulkUpdateLeads);
+router.get('/leads/recommendations/overview', requireBdPermission('leads', 'view'), BDController.getLeadsRecommendationsOverview);
+router.post('/leads/ai/chat', requireBdPermission('leads', 'view'), BDController.handleLeadsAIChat);
+router.get('/leads/:id', requireBdPermission('leads', 'read'), BDController.getLeadDetails);
+router.put('/leads/:id', requireBdPermission('leads', 'edit'), BDController.updateLead);
+router.delete('/leads/:id', requireBdPermission('leads', 'delete'), BDController.deleteLead);
+router.post('/leads/:id/recommendations', requireBdPermission('leads', 'read'), BDController.getLeadRecommendation);
+router.get('/leads/:id/recommendations', requireBdPermission('leads', 'read'), BDController.getLeadRecommendation);
+router.patch('/leads/:id/assign', requireBdPermission('leads', 'assign'), BDController.assignLead);
+router.post('/leads/:id/assign', requireBdPermission('leads', 'assign'), BDController.assignLead);
+router.patch('/leads/:id/qualify', requireBdPermission('leads', 'edit'), BDController.qualifyLead);
+router.patch('/leads/:id/negotiate', requireBdPermission('leads', 'edit'), BDController.recordNegotiation);
+router.patch('/leads/:id/won', requireBdPermission('leads', 'edit'), BDController.markWon);
+router.patch('/leads/:id/lost', requireBdPermission('leads', 'edit'), BDController.markLost);
+router.get('/leads/:id/tasks', requireBdPermission('leads', 'read'), BDController.listLeadTasks);
+router.post('/leads/:id/tasks', requireBdPermission('leads', 'edit'), BDController.createLeadTask);
+router.patch('/leads/:id/tasks/:taskId', requireBdPermission('leads', 'edit'), BDController.updateLeadTaskStatus);
+router.post('/leads/:id/attachments', requireBdPermission('leads', 'edit'), leadUpload.single('file'), BDController.addLeadAttachment);
+router.get('/leads/:id/attachments/:attachmentId', requireBdPermission('leads', 'read'), BDController.downloadLeadAttachment);
+router.delete('/leads/:id/attachments/:attachmentId', requireBdPermission('leads', 'edit'), BDController.deleteLeadAttachment);
 
 // ── ACTIVITIES (full CRUD) ─────────────────────────────────────────────────
 router.get('/activities/kpis', BDController.getActivitiesKPIs);
@@ -136,26 +183,33 @@ router.patch('/handovers/:id/review', BDController.reviewHandover);
 router.patch('/handovers/:id/checklist', BDController.updateHandoverChecklist);
 router.delete('/handovers/:id', BDController.deleteHandover);
 
-// ── CLIENTS (full CRM CRUD & Operations) ──────────────────────────────────
-router.get('/clients', BDController.listClients);
-router.post('/clients', BDController.createClient);
-router.get('/clients/dashboard-summary', BDController.getClientDashboardSummary);
-router.get('/clients/won-leads', BDController.listWonLeadsForConversion);
-router.post('/clients/convert-lead/:id', BDController.convertLeadToClient);
-router.post('/clients/check-duplicate', BDController.checkClientDuplicate);
-router.get('/clients/follow-ups', BDController.listAllClientFollowUps);
-router.patch('/clients/follow-ups/:activityId/complete', BDController.completeClientFollowUp);
-router.patch('/clients/follow-ups/:activityId/reschedule', BDController.rescheduleClientFollowUp);
-router.patch('/clients/opportunities/:dealId/stage', BDController.updateOpportunityStage);
-router.get('/clients/recommendations/overview', BDController.getClientRecommendationsOverview);
-router.post('/clients/import', BDController.importClients);
-router.get('/clients/export', BDController.exportClients);
-router.get('/clients/:id', BDController.getClientDetails);
-router.put('/clients/:id', BDController.updateClient);
-router.delete('/clients/:id', BDController.deleteClient);
-router.patch('/clients/:id/status', BDController.updateClientStatus);
-router.patch('/clients/:id/owner', BDController.updateClientOwner);
-router.patch('/clients/:id/health', BDController.updateClientHealth);
+// ── CLIENTS (full CRM CRUD, Bulk, Tasks, Documents & Operations) ───────────
+router.get('/clients', requireBdPermission('clients', 'view'), BDController.listClients);
+router.post('/clients', requireBdPermission('clients', 'create'), BDController.createClient);
+router.patch('/clients/bulk', requireBdPermission('clients', 'edit'), BDController.bulkUpdateClients);
+router.get('/clients/dashboard-summary', requireBdPermission('clients', 'view'), BDController.getClientDashboardSummary);
+router.get('/clients/won-leads', requireBdPermission('clients', 'view'), BDController.listWonLeadsForConversion);
+router.post('/clients/convert-lead/:id', requireBdPermission('clients', 'create'), BDController.convertLeadToClient);
+router.post('/clients/check-duplicate', requireBdPermission('clients', 'view'), BDController.checkClientDuplicate);
+router.get('/clients/follow-ups', requireBdPermission('clients', 'view'), BDController.listAllClientFollowUps);
+router.patch('/clients/follow-ups/:activityId/complete', requireBdPermission('clients', 'edit'), BDController.completeClientFollowUp);
+router.patch('/clients/follow-ups/:activityId/reschedule', requireBdPermission('clients', 'edit'), BDController.rescheduleClientFollowUp);
+router.patch('/clients/opportunities/:dealId/stage', requireBdPermission('clients', 'edit'), BDController.updateOpportunityStage);
+router.get('/clients/recommendations/overview', requireBdPermission('clients', 'view'), BDController.getClientRecommendationsOverview);
+router.post('/clients/import', requireBdPermission('clients', 'create'), BDController.importClients);
+router.get('/clients/export', requireBdPermission('clients', 'export'), BDController.exportClients);
+router.get('/clients/:id', requireBdPermission('clients', 'read'), BDController.getClientDetails);
+router.put('/clients/:id', requireBdPermission('clients', 'edit'), BDController.updateClient);
+router.delete('/clients/:id', requireBdPermission('clients', 'delete'), BDController.deleteClient);
+router.patch('/clients/:id/status', requireBdPermission('clients', 'edit'), BDController.updateClientStatus);
+router.patch('/clients/:id/owner', requireBdPermission('clients', 'assign'), BDController.updateClientOwner);
+router.patch('/clients/:id/health', requireBdPermission('clients', 'edit'), BDController.updateClientHealth);
+router.get('/clients/:id/tasks', requireBdPermission('clients', 'read'), BDController.listClientTasks);
+router.post('/clients/:id/tasks', requireBdPermission('clients', 'edit'), BDController.createClientTask);
+router.patch('/clients/:id/tasks/:taskId', requireBdPermission('clients', 'edit'), BDController.updateClientTaskStatus);
+router.post('/clients/:id/attachments', requireBdPermission('clients', 'edit'), clientUpload.single('file'), BDController.addClientAttachment);
+router.get('/clients/:id/attachments/:attachmentId', requireBdPermission('clients', 'read'), BDController.downloadClientAttachment);
+router.delete('/clients/:id/attachments/:attachmentId', requireBdPermission('clients', 'edit'), BDController.deleteClientAttachment);
 router.get('/clients/:id/activities', BDController.getClientActivities);
 router.get('/clients/:id/deals', BDController.getClientDeals);
 router.get('/clients/:id/opportunities', BDController.getClientOpportunities);
@@ -198,6 +252,7 @@ router.delete('/services/:id', BDController.deleteService);
 
 // ── TEAM / EMPLOYEES FOR ASSIGNMENT ───────────────────────────────────────
 router.get('/employees', BDController.listBDEmployees);
+router.get('/team/overview', BDController.getBDTeamOverview);
 
 // ── REPORTS & ANALYTICS ────────────────────────────────────────────────────
 router.get('/reports', BDController.getBDReports);

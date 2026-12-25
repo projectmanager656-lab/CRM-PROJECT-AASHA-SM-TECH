@@ -39,6 +39,32 @@ const clientServiceSubscriptionSchema = new mongoose.Schema(
   { _id: true, timestamps: true }
 );
 
+const clientAttachmentSchema = new mongoose.Schema(
+  {
+    name: { type: String, required: true, trim: true },
+    storedName: { type: String, required: true },
+    mimeType: { type: String, default: 'application/octet-stream' },
+    size: { type: Number, default: 0 },
+    category: { type: String, trim: true, default: 'Client Document' },
+    uploadedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    uploadedByName: { type: String, default: '' },
+    uploadedAt: { type: Date, default: Date.now },
+  },
+  { _id: true }
+);
+
+const clientOwnershipHistorySchema = new mongoose.Schema(
+  {
+    assignedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    assignedByName: { type: String, default: '' },
+    assignedTo: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    assignedToName: { type: String, default: '' },
+    assignedAt: { type: Date, default: Date.now },
+    reason: { type: String, trim: true, default: '' },
+  },
+  { _id: true }
+);
+
 const clientSchema = new mongoose.Schema({
   name: { type: String, required: true, trim: true },
   email: { type: String, required: true, lowercase: true, trim: true },
@@ -97,8 +123,10 @@ const clientSchema = new mongoose.Schema({
   notes: { type: String, default: '' },
   lastContact: { type: Date, default: null },
   nextFollowUp: { type: Date, default: null },
-  owner: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+  owner: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null, index: true },
   sharedWith: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
+  attachments: [clientAttachmentSchema],
+  ownershipHistory: [clientOwnershipHistorySchema],
   history: [
     {
       action: { type: String, default: '' },

@@ -28,6 +28,15 @@ const INTERVIEW_ROUNDS = [
 
 export default function HRCalendar() {
   const { user } = useContext(AppContext);
+  const isHrOrAdmin = useMemo(() => {
+    const role = String(user?.role || '').trim().toLowerCase();
+    if (['admin', 'super_admin'].includes(role)) return true;
+    const dept = String(user?.department || user?.jobDetails?.department || '').trim().toUpperCase();
+    if (['HR', 'HUMAN RESOURCES', 'HUMAN RESOURCE', 'HR DEPARTMENT', 'HR & ADMIN', 'PEOPLE & HR'].includes(dept)) {
+      return true;
+    }
+    return String(user?.rbacRoleKey || '').trim().toLowerCase().includes('hr');
+  }, [user]);
 
   // Data States
   const [events, setEvents] = useState([]);
@@ -111,8 +120,9 @@ export default function HRCalendar() {
 
   // Fetch initial master data
   useEffect(() => {
+    if (!user) return;
     fetchMasterData();
-  }, []);
+  }, [user, isHrOrAdmin]);
 
   // Fetch calendar events whenever date or filters change
   useEffect(() => {
@@ -122,10 +132,10 @@ export default function HRCalendar() {
   const fetchMasterData = async () => {
     try {
       const [usersRes, deptsRes, candRes, jobsRes, leavesRes] = await Promise.allSettled([
-        apiClient.get('/users'),
+        isHrOrAdmin ? apiClient.get('/users') : Promise.resolve({ data: { data: user ? [user] : [] } }),
         apiClient.get('/departments'),
-        apiClient.get('/recruitment/candidates'),
-        apiClient.get('/recruitment/jobs'),
+        isHrOrAdmin ? apiClient.get('/recruitment/candidates') : Promise.resolve({ data: { data: [] } }),
+        isHrOrAdmin ? apiClient.get('/recruitment/jobs') : Promise.resolve({ data: { data: [] } }),
         apiClient.get('/leave-requests'),
       ]);
 
@@ -596,10 +606,12 @@ export default function HRCalendar() {
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
                 Add Event
               </button>
-              <button type="button" className="hr-cal-btn hr-cal-btn-interview" onClick={() => { setShowInterviewModal(true); setConflictWarning(null); }}>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="23 7 16 12 23 17 23 7" /><rect x="1" y="5" width="15" height="14" rx="2" ry="2" /></svg>
-                Schedule Interview
-              </button>
+              {isHrOrAdmin && (
+                <button type="button" className="hr-cal-btn hr-cal-btn-interview" onClick={() => { setShowInterviewModal(true); setConflictWarning(null); }}>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="23 7 16 12 23 17 23 7" /><rect x="1" y="5" width="15" height="14" rx="2" ry="2" /></svg>
+                  Schedule Interview
+                </button>
+              )}
             </div>
           </div>
 

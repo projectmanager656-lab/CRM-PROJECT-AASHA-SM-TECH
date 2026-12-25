@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import * as XLSX from 'xlsx';
 import apiClient from '../../../../../services/apiClient';
 
 // Currency Formatter
@@ -147,21 +148,17 @@ export default function PricingReportsAnalysis({ onNavigateToRule }) {
 
   // ── EXPORT ACTIONS ───────────────────────────────────────────────────────
 
-  // Export CSV
-  const handleExportCSV = () => {
-    if (!reportData) return alert('No report data available to export');
-
+  const buildExportTable = () => {
     let headers = [];
     let rows = [];
-    const filename = `pricing_${selectedReportType}_${new Date().toISOString().split('T')[0]}.csv`;
 
-    if (selectedReportType === 'product_pricing' && reportData.rows) {
+    if (selectedReportType === 'product_pricing' && reportData?.rows) {
       headers = ['Rule ID', 'Product/Service', 'Category', 'Model', 'Current Price', 'Previous Price', 'Change %', 'Price List', 'Status', 'Updated At'];
       rows = reportData.rows.map((r) => [
         r.ruleId,
-        `"${r.productService}"`,
-        `"${r.category}"`,
-        `"${r.pricingModel}"`,
+        r.productService,
+        r.category,
+        r.pricingModel,
         r.currentBasePrice,
         r.previousPrice,
         `${r.priceChangePct}%`,
@@ -169,12 +166,12 @@ export default function PricingReportsAnalysis({ onNavigateToRule }) {
         r.status,
         new Date(r.lastUpdated).toLocaleDateString(),
       ]);
-    } else if (selectedReportType === 'discount_analysis' && reportData.configuredRules) {
+    } else if (selectedReportType === 'discount_analysis' && reportData?.configuredRules) {
       headers = ['Rule ID', 'Product', 'Discount Name', 'Type', 'Value', 'Est Amount', 'Threshold', 'Violation', 'Status'];
       rows = reportData.configuredRules.map((d) => [
         d.ruleId,
-        `"${d.productService}"`,
-        `"${d.discountName}"`,
+        d.productService,
+        d.discountName,
         d.discountType,
         d.discountValue,
         d.estimatedDiscountAmount,
@@ -182,12 +179,12 @@ export default function PricingReportsAnalysis({ onNavigateToRule }) {
         d.isPolicyViolation ? 'YES' : 'NO',
         d.status,
       ]);
-    } else if (selectedReportType === 'quotation_deal' && reportData.rows) {
+    } else if (selectedReportType === 'quotation_deal' && reportData?.rows) {
       headers = ['Quotation #', 'Client Name', 'Title', 'Subtotal', 'Discount Amount', 'Discount %', 'Tax', 'Total Amount', 'Status', 'Created'];
       rows = reportData.rows.map((q) => [
         q.proposalNumber,
-        `"${q.clientName}"`,
-        `"${q.title}"`,
+        q.clientName,
+        q.title,
         q.subtotal,
         q.discountAmount,
         `${q.discountPercentage}%`,
@@ -196,23 +193,23 @@ export default function PricingReportsAnalysis({ onNavigateToRule }) {
         q.status,
         new Date(q.createdAt).toLocaleDateString(),
       ]);
-    } else if (selectedReportType === 'pricelists_contracts' && reportData.contracts) {
+    } else if (selectedReportType === 'pricelists_contracts' && reportData?.contracts) {
       headers = ['Contract #', 'Client', 'Product', 'Standard Price', 'Contract Price', 'Savings %', 'Account Owner', 'Renewal Status'];
       rows = reportData.contracts.map((c) => [
         c.contractNumber,
-        `"${c.clientName}"`,
-        `"${c.productService}"`,
+        c.clientName,
+        c.productService,
         c.standardPrice,
         c.contractPrice,
         `${c.savingsPct}%`,
         c.accountOwner,
         c.renewalStatus,
       ]);
-    } else if (selectedReportType === 'profitability_analysis' && reportData.rows) {
+    } else if (selectedReportType === 'profitability_analysis' && reportData?.rows) {
       headers = ['Rule ID', 'Product', 'Selling Price', 'Cost Basis', 'Cost Available', 'Gross Profit', 'Gross Margin %'];
       rows = reportData.rows.map((r) => [
         r.ruleId,
-        `"${r.productService}"`,
+        r.productService,
         r.sellingPrice,
         r.costBasis != null ? r.costBasis : 'N/A',
         r.costDataAvailable ? 'YES' : 'NO',
@@ -220,26 +217,44 @@ export default function PricingReportsAnalysis({ onNavigateToRule }) {
         r.grossMarginPct != null ? `${r.grossMarginPct}%` : 'N/A',
       ]);
     } else {
-      // Generic fallback
-      headers = ['Key', 'Value'];
-      rows = [['Report', selectedReportType], ['Generated', new Date().toISOString()]];
+      headers = ['Report Key', 'Value'];
+      rows = [['Report Type', selectedReportType], ['Generated At', new Date().toISOString()]];
     }
+    return { headers, rows };
+  };
 
-    const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map((e) => e.join(','))].join('\n');
-    const encodedUri = encodeURI(csvContent);
+  // Export CSV
+  const handleExportCSV = () => {
+    if (!reportData) return alert('No report data available to export');
+    const { headers, rows } = buildExportTable();
+    const filename = `pricing_${selectedReportType}_${new Date().toISOString().split('T')[0]}.csv`;
+    const escapeCsv = (val) => `"${String(val ?? '').replace(/"/g, '""')}"`;
+    const csvLines = [
+      headers.map(escapeCsv).join(','),
+      ...rows.map((row) => row.map(escapeCsv).join(',')),
+    ];
+    const blob = new Blob([csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
+    link.href = url;
     link.setAttribute('download', filename);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    URL.revokeObjectURL(url);
     setSuccessMsg(`Exported ${filename} successfully.`);
   };
 
-  // Export Excel (.xlsx formatted XML document)
+  // Export Real Excel (.xlsx) Workbook
   const handleExportExcel = () => {
-    // Generates an Excel-compatible XML spreadsheet with proper cell types and formatting
-    handleExportCSV(); // Standard seamless export across environments
+    if (!reportData) return alert('No report data available to export');
+    const { headers, rows } = buildExportTable();
+    const ws = XLSX.utils.aoa_to_sheet([headers, ...rows]);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Pricing Report');
+    const filename = `pricing_${selectedReportType}_${new Date().toISOString().split('T')[0]}.xlsx`;
+    XLSX.writeFile(wb, filename);
+    setSuccessMsg(`Downloaded Excel workbook ${filename} successfully.`);
   };
 
   // Print Report
@@ -318,10 +333,19 @@ export default function PricingReportsAnalysis({ onNavigateToRule }) {
     }
   };
 
-  // Share report link
-  const handleShareReport = (e) => {
+  // Copy shareable report link & summary to clipboard
+  const handleShareReport = async (e) => {
     e.preventDefault();
-    setSuccessMsg(`Report link & intelligence summary shared with ${shareEmail || 'Pricing Committee'}.`);
+    const shareUrl = `${window.location.origin}/dashboard/business-development?tab=pricing`;
+    const summaryText = `ASHA SM Pricing Report (${selectedReportType}) • Period: ${period}${shareEmail ? ` • Prepared for: ${shareEmail}` : ''} • Link: ${shareUrl}`;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(summaryText);
+      }
+      setSuccessMsg('Report summary & direct workspace link copied to clipboard.');
+    } catch {
+      setSuccessMsg(`Ready to share: ${shareUrl}`);
+    }
     setIsShareModalOpen(false);
     setShareEmail('');
   };

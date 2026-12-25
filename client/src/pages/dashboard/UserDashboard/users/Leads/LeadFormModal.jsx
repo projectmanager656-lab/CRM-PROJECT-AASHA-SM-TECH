@@ -1,7 +1,13 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useContext } from 'react';
 import apiClient from '../../../../../services/apiClient';
+import { AppContext } from '../../../../../context/AppContext';
 
 export default function LeadFormModal({ isOpen, onClose, onSaved, initialData = null }) {
+  const { user } = useContext(AppContext) || {};
+  const canUnassign = ['admin', 'super_admin'].includes(String(user?.role || '').toLowerCase()) ||
+    ['head', 'lead', 'manager', 'director', 'vp'].some((k) =>
+      String(user?.designation || '').toLowerCase().includes(k) || String(user?.rbacRoleKey || '').toLowerCase().includes(k)
+    );
   const [form, setForm] = useState({
     name: '',
     company: '',
@@ -32,8 +38,11 @@ export default function LeadFormModal({ isOpen, onClose, onSaved, initialData = 
 
   const [employees, setEmployees] = useState([]);
   const [submitting, setSubmitting] = useState(false);
+  const [duplicates, setDuplicates] = useState([]);
+  const [checkingDup, setCheckingDup] = useState(false);
 
   useEffect(() => {
+    setDuplicates([]);
     if (initialData) {
       setForm({
         name: initialData.contactPerson || initialData.name || '',
@@ -60,7 +69,7 @@ export default function LeadFormModal({ isOpen, onClose, onSaved, initialData = 
         nextFollowUpTime: initialData.nextFollowUpTime || '10:00 AM',
         followUpNotes: initialData.followUpNotes || '',
         notes: initialData.notes || '',
-        owner: initialData.owner?._id || initialData.owner || '',
+        owner: initialData.owner?._id || initialData.owner || (initialData.owner === null ? 'unassigned' : ''),
       });
     } else {
       setForm({
@@ -97,13 +106,48 @@ export default function LeadFormModal({ isOpen, onClose, onSaved, initialData = 
       .then((res) => {
         setEmployees(res.data.data || []);
       })
-      .catch(() => {});
+      .catch(() => { });
   }, [initialData, isOpen]);
+
+  // Live duplicate check against MongoDB Leads collection
+  useEffect(() => {
+    if (!isOpen) return;
+    const email = String(form.email || '').trim();
+    const phone = String(form.phone || '').trim();
+    const company = String(form.company || '').trim();
+    if (!email && phone.replace(/\D/g, '').length < 6 && company.length < 3) {
+      setDuplicates([]);
+      return;
+    }
+    const timer = setTimeout(async () => {
+      setCheckingDup(true);
+      try {
+        const res = await apiClient.post('/bd/leads/check-duplicate', {
+          email,
+          phone,
+          company,
+          excludeId: initialData?._id || '',
+        });
+        setDuplicates(res.data?.data?.matches || []);
+      } catch {
+        setDuplicates([]);
+      } finally {
+        setCheckingDup(false);
+      }
+    }, 450);
+    return () => clearTimeout(timer);
+  }, [isOpen, form.email, form.phone, form.company, initialData?._id]);
 
   if (!isOpen) return null;
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (!initialData?._id && duplicates.length > 0) {
+      const proceed = window.confirm(
+        `Potential duplicate lead(s) found (${duplicates.map((d) => `${d.leadCode}: ${d.company || d.name || d.status}`).join(', ')}). Continue creating anyway?`
+      );
+      if (!proceed) return;
+    }
     setSubmitting(true);
     try {
       const payload = {
@@ -111,6 +155,7 @@ export default function LeadFormModal({ isOpen, onClose, onSaved, initialData = 
         contactPerson: form.contactPerson || form.name,
         name: form.name || form.contactPerson,
         whatsApp: form.whatsApp || form.phone,
+        owner: form.owner === 'unassigned' ? null : form.owner,
       };
 
       if (initialData?._id) {
@@ -143,6 +188,21 @@ export default function LeadFormModal({ isOpen, onClose, onSaved, initialData = 
         </div>
         <form onSubmit={handleSubmit}>
           <div className="bd-modal-body" style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+            {duplicates.length > 0 && (
+              <div style={{ background: '#fffbeb', border: '1px solid #fcd34d', borderRadius: '10px', padding: '0.85rem 1rem', color: '#92400e', fontSize: '0.82rem' }}>
+                <div style={{ fontWeight: 700, marginBottom: '0.25rem' }}>
+                  Duplicate Lead Warning ({duplicates.length} matching record{duplicates.length > 1 ? 's' : ''} in Atlas)
+                </div>
+                {duplicates.map((d) => (
+                  <div key={d._id}>
+                    <strong>{d.leadCode}</strong> {d.company || d.name || ''} • Status: {d.status} • Owner: {d.ownerName} (matched on {(d.matchedOn || []).join(', ')})
+                  </div>
+                ))}
+              </div>
+            )}
+            {checkingDup && (
+              <div style={{ fontSize: '0.75rem', color: '#64748b' }}>Checking for existing duplicate leads...</div>
+            )}
 
             {/* SECTION 1: COMPANY */}
             <div style={{ background: '#f8fafc', padding: '1.2rem', borderRadius: '10px', border: '1px solid #e2e8f0' }}>
@@ -347,6 +407,7 @@ export default function LeadFormModal({ isOpen, onClose, onSaved, initialData = 
                     onChange={(e) => setForm({ ...form, owner: e.target.value })}
                   >
                     <option value="">-- Assign to Me (Default) --</option>
+                    {canUnassign && <option value="unassigned">Unassigned (Hold in Admin Queue)</option>}
                     {employees.map((emp) => (
                       <option key={emp._id} value={emp._id}>
                         {emp.firstName} {emp.lastName} ({emp.department} - {emp.designation || 'Staff'})

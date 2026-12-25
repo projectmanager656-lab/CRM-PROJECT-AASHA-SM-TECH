@@ -6,6 +6,7 @@ export const SUPPORTED_DEPARTMENTS = [
   'Digital Marketing',
   'Video Editor',
   'Tech',
+  'IT',
 ];
 export const NON_TECH_LEAD_DEPARTMENTS = [
   'HR',

@@ -99,6 +99,25 @@ export default function LeadDetailDrawer({
 
   // Form states
   const [assignForm, setAssignForm] = useState({ assigneeId: '', reason: '' });
+  const [qualifyForm, setQualifyForm] = useState({
+    isQualified: true,
+    budget: '',
+    hasBudget: false,
+    decisionMaker: '',
+    timeline: 'Immediate (Within 30 days)',
+    serviceSuitability: 'High Fit',
+    qualificationNotes: '',
+    disqualificationReason: '',
+  });
+  const [taskForm, setTaskForm] = useState({
+    title: '',
+    priority: 'Medium',
+    dueDate: '',
+    assignedTo: '',
+    description: '',
+  });
+  const [docCategory, setDocCategory] = useState('Requirement Brief');
+  const [docFile, setDocFile] = useState(null);
   const [activityForm, setActivityForm] = useState({
     type: 'Call',
     title: '',
@@ -182,6 +201,16 @@ export default function LeadDetailDrawer({
           finalValue: l.lead.dealValue || l.lead.estimatedValue || '',
           scopeOfWork: l.lead.requirement || '',
         }));
+        setQualifyForm({
+          isQualified: l.lead.qualification?.isQualified !== false,
+          budget: l.lead.qualification?.budget || l.lead.estimatedValue || '',
+          hasBudget: Boolean(l.lead.qualification?.hasBudget),
+          decisionMaker: l.lead.qualification?.decisionMaker || l.lead.decisionMaker || l.lead.contactPerson || '',
+          timeline: l.lead.qualification?.timeline || 'Immediate (Within 30 days)',
+          serviceSuitability: l.lead.qualification?.serviceSuitability || 'High Fit',
+          qualificationNotes: l.lead.qualification?.qualificationNotes || '',
+          disqualificationReason: l.lead.qualification?.disqualificationReason || '',
+        });
         setHandoverForm((prev) => ({
           ...prev,
           projectName: `Project: ${l.lead.company || l.lead.name}`,
@@ -206,6 +235,12 @@ export default function LeadDetailDrawer({
   const activities = data?.activities || [];
   const proposals = data?.proposals || [];
   const meetings = data?.meetings || [];
+  const tasks = data?.tasks || [];
+  const attachments = data?.attachments || lead.attachments || [];
+  const isManagerOrAdmin = ['admin', 'super_admin'].includes(String(currentUser?.role || '').toLowerCase()) ||
+    ['head', 'lead', 'manager', 'director', 'vp'].some((k) =>
+      String(currentUser?.designation || '').toLowerCase().includes(k) || String(currentUser?.rbacRoleKey || '').toLowerCase().includes(k)
+    );
 
   // Filter activities that are follow-ups
   const allFollowUps = activities.filter(
@@ -245,7 +280,7 @@ export default function LeadDetailDrawer({
     }
   };
 
-  // Reassign
+  // Reassign / Unassign
   const handleAssign = async (e) => {
     e.preventDefault();
     if (!assignForm.assigneeId) return alert('Select an employee');
@@ -260,6 +295,112 @@ export default function LeadDetailDrawer({
       alert(err.response?.data?.message || 'Failed to assign lead');
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleUnassign = async () => {
+    const reason = window.prompt('Enter reason to move this lead to the Unassigned Admin Queue:', 'Returned to Admin Queue for reassignment');
+    if (reason === null) return;
+    setSubmitting(true);
+    try {
+      await apiClient.patch(`/bd/leads/${lead._id}/assign`, { unassign: true, reason });
+      loadLead();
+      if (onUpdated) onUpdated();
+      alert('Lead moved to Unassigned Admin Queue.');
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed to unassign lead');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleQualifyLead = async (e) => {
+    e.preventDefault();
+    setSubmitting(true);
+    try {
+      await apiClient.patch(`/bd/leads/${lead._id}/qualify`, qualifyForm);
+      loadLead();
+      if (onUpdated) onUpdated();
+      alert(qualifyForm.isQualified ? 'Lead qualified and saved!' : 'Lead marked unqualified.');
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed to save qualification');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleCreateLeadTask = async (e) => {
+    e.preventDefault();
+    if (!taskForm.title.trim()) return alert('Task title is required');
+    setSubmitting(true);
+    try {
+      await apiClient.post(`/bd/leads/${lead._id}/tasks`, taskForm);
+      setTaskForm({ title: '', priority: 'Medium', dueDate: '', assignedTo: '', description: '' });
+      loadLead();
+      if (onUpdated) onUpdated();
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed to create lead task');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleToggleLeadTaskStatus = async (taskId, status) => {
+    try {
+      await apiClient.patch(`/bd/leads/${lead._id}/tasks/${taskId}`, { status });
+      loadLead();
+      if (onUpdated) onUpdated();
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed to update task status');
+    }
+  };
+
+  const handleUploadAttachment = async (e) => {
+    e.preventDefault();
+    if (!docFile) return alert('Select a file to upload');
+    setSubmitting(true);
+    try {
+      const fd = new FormData();
+      fd.append('file', docFile);
+      fd.append('category', docCategory);
+      fd.append('name', docFile.name);
+      await apiClient.post(`/bd/leads/${lead._id}/attachments`, fd, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+      setDocFile(null);
+      loadLead();
+      if (onUpdated) onUpdated();
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed to upload document');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleDownloadAttachment = async (att) => {
+    try {
+      const res = await apiClient.get(`/bd/leads/${lead._id}/attachments/${att._id}`, { responseType: 'blob' });
+      const url = window.URL.createObjectURL(new Blob([res.data]));
+      const link = document.createElement('a');
+      link.href = url;
+      link.setAttribute('download', att.name || 'attachment');
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed to download attachment');
+    }
+  };
+
+  const handleDeleteAttachment = async (attId) => {
+    if (!window.confirm('Delete this lead attachment?')) return;
+    try {
+      await apiClient.delete(`/bd/leads/${lead._id}/attachments/${attId}`);
+      loadLead();
+      if (onUpdated) onUpdated();
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed to delete attachment');
     }
   };
 
@@ -506,6 +647,8 @@ export default function LeadDetailDrawer({
       await apiClient.post('/bd/handovers', {
         ...handoverForm,
         dealId: lead.convertedDeal._id || lead.convertedDeal,
+        isSubmit: true,
+        status: 'Submitted',
       });
       loadLead();
       if (onUpdated) onUpdated();
@@ -693,10 +836,31 @@ export default function LeadDetailDrawer({
           </button>
           <button
             type="button"
+            className={`lead-drawer-tab-btn ${activeTab === 'qualification' ? 'active' : ''}`}
+            onClick={() => setActiveTab('qualification')}
+          >
+            ✅ Qualification
+          </button>
+          <button
+            type="button"
             className={`lead-drawer-tab-btn ${activeTab === 'activities' ? 'active' : ''}`}
             onClick={() => setActiveTab('activities')}
           >
             📝 Activities <span className="lead-tab-badge">{activities.length}</span>
+          </button>
+          <button
+            type="button"
+            className={`lead-drawer-tab-btn ${activeTab === 'tasks' ? 'active' : ''}`}
+            onClick={() => setActiveTab('tasks')}
+          >
+            ☑️ Tasks <span className="lead-tab-badge">{tasks.length}</span>
+          </button>
+          <button
+            type="button"
+            className={`lead-drawer-tab-btn ${activeTab === 'documents' ? 'active' : ''}`}
+            onClick={() => setActiveTab('documents')}
+          >
+            📎 Documents <span className="lead-tab-badge">{attachments.length}</span>
           </button>
           <button
             type="button"
@@ -981,6 +1145,265 @@ export default function LeadDetailDrawer({
                       </div>
                     </div>
                   )}
+                </div>
+              )}
+
+              {/* ────────────────────────────────────────────────────────
+                  TAB 1B: QUALIFICATION
+                 ──────────────────────────────────────────────────────── */}
+              {activeTab === 'qualification' && (
+                <form onSubmit={handleQualifyLead} className="lead-card-section">
+                  <h4 className="lead-card-section-title">
+                    <span>✅ Lead Qualification &amp; Readiness Assessment</span>
+                  </h4>
+                  <div className="bd-form-grid">
+                    <div className="bd-form-group">
+                      <label>Qualification Outcome</label>
+                      <select
+                        value={qualifyForm.isQualified ? 'true' : 'false'}
+                        onChange={(e) => setQualifyForm({ ...qualifyForm, isQualified: e.target.value === 'true' })}
+                      >
+                        <option value="true">Qualified (Move to Qualified)</option>
+                        <option value="false">Unqualified / Disqualified</option>
+                      </select>
+                    </div>
+                    <div className="bd-form-group">
+                      <label>Approved / Estimated Budget (₹)</label>
+                      <input
+                        type="number"
+                        min="0"
+                        value={qualifyForm.budget}
+                        onChange={(e) => setQualifyForm({ ...qualifyForm, budget: e.target.value, hasBudget: Number(e.target.value) > 0 })}
+                      />
+                    </div>
+                    <div className="bd-form-group">
+                      <label>Decision Maker Identified</label>
+                      <input
+                        type="text"
+                        value={qualifyForm.decisionMaker}
+                        onChange={(e) => setQualifyForm({ ...qualifyForm, decisionMaker: e.target.value })}
+                        placeholder="e.g. CTO / Managing Director"
+                      />
+                    </div>
+                    <div className="bd-form-group">
+                      <label>Target Timeline</label>
+                      <input
+                        type="text"
+                        value={qualifyForm.timeline}
+                        onChange={(e) => setQualifyForm({ ...qualifyForm, timeline: e.target.value })}
+                      />
+                    </div>
+                    <div className="bd-form-group">
+                      <label>Service Suitability</label>
+                      <select
+                        value={qualifyForm.serviceSuitability}
+                        onChange={(e) => setQualifyForm({ ...qualifyForm, serviceSuitability: e.target.value })}
+                      >
+                        <option value="High Fit">High Fit</option>
+                        <option value="Moderate Fit">Moderate Fit</option>
+                        <option value="Custom Scope Needed">Custom Scope Needed</option>
+                        <option value="Low Fit">Low Fit</option>
+                      </select>
+                    </div>
+                    {!qualifyForm.isQualified && (
+                      <div className="bd-form-group">
+                        <label>Disqualification Reason</label>
+                        <input
+                          type="text"
+                          value={qualifyForm.disqualificationReason}
+                          onChange={(e) => setQualifyForm({ ...qualifyForm, disqualificationReason: e.target.value })}
+                          placeholder="Budget / Timeline mismatch"
+                        />
+                      </div>
+                    )}
+                    <div className="bd-form-group bd-form-full">
+                      <label>Qualification Notes</label>
+                      <textarea
+                        rows="3"
+                        value={qualifyForm.qualificationNotes}
+                        onChange={(e) => setQualifyForm({ ...qualifyForm, qualificationNotes: e.target.value })}
+                        placeholder="Record BANT notes, stakeholder sign-off, technical fit..."
+                      />
+                    </div>
+                  </div>
+                  <div style={{ marginTop: '1rem', textAlign: 'right' }}>
+                    <button type="submit" className="bd-btn bd-btn-primary" disabled={submitting}>
+                      {submitting ? 'Saving...' : 'Save Qualification'}
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {/* ────────────────────────────────────────────────────────
+                  TAB 2B: LEAD TASKS
+                 ──────────────────────────────────────────────────────── */}
+              {activeTab === 'tasks' && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+                  <form onSubmit={handleCreateLeadTask} className="lead-card-section">
+                    <h4 className="lead-card-section-title">
+                      <span>☑️ Create Lead Action Task</span>
+                    </h4>
+                    <div className="bd-form-grid">
+                      <div className="bd-form-group bd-form-full">
+                        <label>Task Title *</label>
+                        <input
+                          type="text"
+                          required
+                          value={taskForm.title}
+                          onChange={(e) => setTaskForm({ ...taskForm, title: e.target.value })}
+                          placeholder="e.g. Prepare technical architecture deck & pricing breakdown"
+                        />
+                      </div>
+                      <div className="bd-form-group">
+                        <label>Assign To</label>
+                        <select
+                          value={taskForm.assignedTo}
+                          onChange={(e) => setTaskForm({ ...taskForm, assignedTo: e.target.value })}
+                        >
+                          <option value="">Lead Owner / Me</option>
+                          {employees.map((emp) => (
+                            <option key={emp._id} value={emp._id}>
+                              {emp.firstName} {emp.lastName}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="bd-form-group">
+                        <label>Priority</label>
+                        <select
+                          value={taskForm.priority}
+                          onChange={(e) => setTaskForm({ ...taskForm, priority: e.target.value })}
+                        >
+                          <option value="Low">Low</option>
+                          <option value="Medium">Medium</option>
+                          <option value="High">High</option>
+                          <option value="Urgent">Urgent</option>
+                        </select>
+                      </div>
+                      <div className="bd-form-group">
+                        <label>Due Date</label>
+                        <input
+                          type="date"
+                          value={taskForm.dueDate}
+                          onChange={(e) => setTaskForm({ ...taskForm, dueDate: e.target.value })}
+                        />
+                      </div>
+                      <div className="bd-form-group bd-form-full">
+                        <label>Description</label>
+                        <textarea
+                          rows="2"
+                          value={taskForm.description}
+                          onChange={(e) => setTaskForm({ ...taskForm, description: e.target.value })}
+                          placeholder="Deliverables, dependencies, or instructions..."
+                        />
+                      </div>
+                    </div>
+                    <div style={{ marginTop: '1rem', textAlign: 'right' }}>
+                      <button type="submit" className="bd-btn bd-btn-primary" disabled={submitting}>
+                        {submitting ? 'Creating...' : '+ Add Lead Task'}
+                      </button>
+                    </div>
+                  </form>
+
+                  <div className="lead-card-section">
+                    <h4 className="lead-card-section-title">
+                      <span>Linked Tasks ({tasks.length})</span>
+                    </h4>
+                    {tasks.length === 0 ? (
+                      <p style={{ color: '#94a3b8', fontSize: '0.85rem' }}>No tasks created for this lead yet.</p>
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+                        {tasks.map((t) => (
+                          <div key={t._id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', padding: '0.75rem', border: '1px solid #e2e8f0', borderRadius: '8px', background: '#f8fafc' }}>
+                            <div>
+                              <strong style={{ fontSize: '0.88rem', color: '#0f172a' }}>{t.title}</strong>
+                              <div style={{ fontSize: '0.76rem', color: '#64748b', marginTop: '0.2rem' }}>
+                                {t.taskId} • Priority: {t.priority} • Assignee: {t.assignedToName || 'Unassigned'} {t.dueDate ? `• Due: ${formatDate(t.dueDate)}` : ''}
+                              </div>
+                            </div>
+                            <select
+                              value={t.status}
+                              onChange={(e) => handleToggleLeadTaskStatus(t._id, e.target.value)}
+                              style={{ padding: '0.35rem 0.6rem', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.78rem', fontWeight: 600 }}
+                            >
+                              <option value="To Do">To Do</option>
+                              <option value="In Progress">In Progress</option>
+                              <option value="In Review">In Review</option>
+                              <option value="Completed">Completed</option>
+                              <option value="Blocked">Blocked</option>
+                            </select>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* ────────────────────────────────────────────────────────
+                  TAB 2C: DOCUMENTS & ATTACHMENTS
+                 ──────────────────────────────────────────────────────── */}
+              {activeTab === 'documents' && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+                  <form onSubmit={handleUploadAttachment} className="lead-card-section">
+                    <h4 className="lead-card-section-title">
+                      <span>📎 Upload Lead Document / Attachment</span>
+                    </h4>
+                    <div className="bd-form-grid">
+                      <div className="bd-form-group">
+                        <label>Document Category</label>
+                        <select value={docCategory} onChange={(e) => setDocCategory(e.target.value)}>
+                          <option value="Requirement Brief">Requirement Brief / RFP</option>
+                          <option value="NDA / Agreement">NDA / Agreement</option>
+                          <option value="Proposal Deck">Proposal / Pitch Deck</option>
+                          <option value="Quotation Sheet">Quotation / Costing Sheet</option>
+                          <option value="Other">Other Document</option>
+                        </select>
+                      </div>
+                      <div className="bd-form-group">
+                        <label>Choose File *</label>
+                        <input
+                          type="file"
+                          onChange={(e) => setDocFile(e.target.files?.[0] || null)}
+                        />
+                      </div>
+                    </div>
+                    <div style={{ marginTop: '1rem', textAlign: 'right' }}>
+                      <button type="submit" className="bd-btn bd-btn-primary" disabled={submitting || !docFile}>
+                        {submitting ? 'Uploading...' : 'Upload Attachment'}
+                      </button>
+                    </div>
+                  </form>
+
+                  <div className="lead-card-section">
+                    <h4 className="lead-card-section-title">
+                      <span>Lead Documents ({attachments.length})</span>
+                    </h4>
+                    {attachments.length === 0 ? (
+                      <p style={{ color: '#94a3b8', fontSize: '0.85rem' }}>No attachments uploaded for this lead yet.</p>
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
+                        {attachments.map((att) => (
+                          <div key={att._id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', padding: '0.75rem', border: '1px solid #e2e8f0', borderRadius: '8px', background: '#f8fafc' }}>
+                            <div>
+                              <strong style={{ fontSize: '0.86rem', color: '#0f172a' }}>{att.name}</strong>
+                              <div style={{ fontSize: '0.74rem', color: '#64748b', marginTop: '0.15rem' }}>
+                                {att.category || 'Document'} • {Math.max(1, Math.round((att.size || 0) / 1024))} KB • Uploaded by {att.uploadedByName || 'User'} on {formatDateTime(att.uploadedAt)}
+                              </div>
+                            </div>
+                            <div style={{ display: 'flex', gap: '0.5rem' }}>
+                              <button type="button" className="lead-quick-btn" onClick={() => handleDownloadAttachment(att)}>
+                                Download
+                              </button>
+                              <button type="button" className="lead-quick-btn" style={{ color: '#dc2626', borderColor: '#fecaca' }} onClick={() => handleDeleteAttachment(att._id)}>
+                                Delete
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
               )}
 
@@ -1988,16 +2411,18 @@ export default function LeadDetailDrawer({
                       <p style={{ fontSize: '0.82rem', color: '#64748b' }}>
                         Authorized Managers / Finance Officers can verify the commercial handover to initiate technical development.
                       </p>
-                      <div style={{ marginTop: '0.75rem' }}>
-                        <button
-                          type="button"
-                          className="bd-btn bd-btn-primary"
-                          style={{ background: '#059669' }}
-                          onClick={() => handleAcceptHandover(lead.convertedDeal?.handover || lead.convertedDeal)}
-                        >
-                          ✓ Accept Handover (Auto-Create Project &amp; Finance Invoice)
-                        </button>
-                      </div>
+                      {lead.convertedDeal?.handover && (
+                        <div style={{ marginTop: '0.75rem' }}>
+                          <button
+                            type="button"
+                            className="bd-btn bd-btn-primary"
+                            style={{ background: '#059669' }}
+                            onClick={() => handleAcceptHandover(lead.convertedDeal.handover?._id || lead.convertedDeal.handover)}
+                          >
+                            ✓ Accept Handover (Auto-Create Project &amp; Finance Invoice)
+                          </button>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
@@ -2009,8 +2434,19 @@ export default function LeadDetailDrawer({
               {activeTab === 'assignment' && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
                   <form onSubmit={handleAssign} className="lead-card-section">
-                    <h4 className="lead-card-section-title">
+                    <h4 className="lead-card-section-title" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                       <span>👤 Assign or Reassign Lead Owner</span>
+                      {isManagerOrAdmin && lead.owner && (
+                        <button
+                          type="button"
+                          className="lead-quick-btn"
+                          style={{ color: '#b45309', borderColor: '#fcd34d', background: '#fffbeb' }}
+                          onClick={handleUnassign}
+                          disabled={submitting}
+                        >
+                          Unassign to Admin Queue
+                        </button>
+                      )}
                     </h4>
                     <div className="bd-form-grid">
                       <div className="bd-form-group">

@@ -149,6 +149,82 @@ export const ProjectController = {
     const data = await ProjectService.archiveProject(req.params.id, req.user);
     res.json(successResponse(data, 'Project deleted/archived successfully'));
   }),
+
+  // ── ANALYTICS, ALLOCATIONS, DEPENDENCIES, ISSUES, BUDGET/EXPENSES, APPROVALS, CHANGE REQUESTS ──
+  getAnalyticsOverview: asyncHandler(async (req, res) => {
+    const data = await ProjectService.getAnalyticsOverview(req.query, req.user);
+    res.json(successResponse(data, 'Project analytics retrieved successfully'));
+  }),
+
+  addAllocation: asyncHandler(async (req, res) => {
+    const data = await ProjectService.addAllocation(req.params.id, req.body, req.user);
+    res.status(201).json(createdResponse(data, 'Employee allocated to project successfully'));
+  }),
+
+  releaseAllocation: asyncHandler(async (req, res) => {
+    const data = await ProjectService.releaseAllocation(req.params.id, req.params.userId, req.user);
+    res.json(successResponse(data, 'Employee allocation released successfully'));
+  }),
+
+  addDependency: asyncHandler(async (req, res) => {
+    const data = await ProjectService.addDependency(req.params.id, req.body, req.user);
+    res.status(201).json(createdResponse(data, 'Project dependency added successfully'));
+  }),
+
+  updateDependency: asyncHandler(async (req, res) => {
+    const data = await ProjectService.updateDependency(req.params.id, req.params.depId, req.body, req.user);
+    res.json(successResponse(data, 'Project dependency updated successfully'));
+  }),
+
+  deleteDependency: asyncHandler(async (req, res) => {
+    const data = await ProjectService.deleteDependency(req.params.id, req.params.depId, req.user);
+    res.json(successResponse(data, 'Project dependency removed successfully'));
+  }),
+
+  addIssue: asyncHandler(async (req, res) => {
+    const data = await ProjectService.addIssue(req.params.id, req.body, req.user);
+    res.status(201).json(createdResponse(data, 'Project issue logged successfully'));
+  }),
+
+  updateIssue: asyncHandler(async (req, res) => {
+    const data = await ProjectService.updateIssue(req.params.id, req.params.issueId, req.body, req.user);
+    res.json(successResponse(data, 'Project issue updated successfully'));
+  }),
+
+  updateBudget: asyncHandler(async (req, res) => {
+    const data = await ProjectService.updateBudget(req.params.id, req.body, req.user);
+    res.json(successResponse(data, 'Project budget updated successfully'));
+  }),
+
+  addExpense: asyncHandler(async (req, res) => {
+    const data = await ProjectService.addExpense(req.params.id, req.body, req.user);
+    res.status(201).json(createdResponse(data, 'Project expense recorded successfully'));
+  }),
+
+  deleteExpense: asyncHandler(async (req, res) => {
+    const data = await ProjectService.deleteExpense(req.params.id, req.params.expenseId, req.user);
+    res.json(successResponse(data, 'Project expense deleted successfully'));
+  }),
+
+  requestApproval: asyncHandler(async (req, res) => {
+    const data = await ProjectService.requestApproval(req.params.id, req.body, req.user);
+    res.status(201).json(createdResponse(data, 'Approval request submitted successfully'));
+  }),
+
+  decideApproval: asyncHandler(async (req, res) => {
+    const data = await ProjectService.decideApproval(req.params.id, req.params.approvalId, req.body, req.user);
+    res.json(successResponse(data, 'Approval decision recorded successfully'));
+  }),
+
+  addChangeRequest: asyncHandler(async (req, res) => {
+    const data = await ProjectService.addChangeRequest(req.params.id, req.body, req.user);
+    res.status(201).json(createdResponse(data, 'Change request submitted successfully'));
+  }),
+
+  reviewChangeRequest: asyncHandler(async (req, res) => {
+    const data = await ProjectService.reviewChangeRequest(req.params.id, req.params.requestId, req.body, req.user);
+    res.json(successResponse(data, 'Change request reviewed successfully'));
+  }),
 };
 
 export default ProjectController;

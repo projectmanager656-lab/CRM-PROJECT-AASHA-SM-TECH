@@ -18,10 +18,10 @@ const formatINR = (val) =>
 const formatDate = (val) =>
   val
     ? new Date(val).toLocaleDateString(undefined, {
-        day: '2-digit',
-        month: 'short',
-        year: 'numeric',
-      })
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    })
     : '—';
 
 const timeAgo = (date) => {
@@ -58,19 +58,32 @@ const STAGES = [
   { key: 'Lost', label: 'LOST', color: '#ef4444' },
 ];
 
-export default function Leads({ isEmbedded = false, initialOpenAI = false } = {}) {
-  const { user } = useContext(AppContext);
+export default function Leads({
+  isEmbedded = false,
+  initialOpenAI = false,
+  initialViewMode = 'unified',
+  defaultOwnerFilter = 'all',
+  hideHeaderTitle = false,
+  onNavigateTab = null,
+} = {}) {
+  const { user, can } = useContext(AppContext);
   const location = useLocation();
   const navigate = useNavigate();
+
+  const isPrivilegedRole = ['admin', 'super_admin'].includes(String(user?.role || '').toLowerCase());
+  const canLeadAction = (action) => {
+    if (!isPrivilegedRole) return true;
+    return !can || can('crm', 'leads', action);
+  };
 
   const [leads, setLeads] = useState([]);
   const [employees, setEmployees] = useState([]);
   const [metrics, setMetrics] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  
+
   // View mode: 'unified' (Pipeline + Table below), 'kanban', or 'table'
-  const [viewMode, setViewMode] = useState('unified');
+  const [viewMode, setViewMode] = useState(initialViewMode || 'unified');
 
   // Filters & Search
   const queryParams = new URLSearchParams(location.search);
@@ -78,7 +91,7 @@ export default function Leads({ isEmbedded = false, initialOpenAI = false } = {}
   const [statusFilter, setStatusFilter] = useState(queryParams.get('status') || 'all');
   const [priorityFilter, setPriorityFilter] = useState('all');
   const [sourceFilter, setSourceFilter] = useState('all');
-  const [ownerFilter, setOwnerFilter] = useState('all');
+  const [ownerFilter, setOwnerFilter] = useState(defaultOwnerFilter || 'all');
   const [dateRangeFilter, setDateRangeFilter] = useState('all');
 
   // AI Assistant Toggle State
@@ -92,7 +105,13 @@ export default function Leads({ isEmbedded = false, initialOpenAI = false } = {}
   );
 
   // Selected Lead for Drawer
-  const [selectedLeadId, setSelectedLeadId] = useState(queryParams.get('id') || null);
+  const [selectedLeadId, setSelectedLeadId] = useState(queryParams.get('id') || queryParams.get('leadId') || null);
+
+  useEffect(() => {
+    const qp = new URLSearchParams(location.search);
+    const targetLeadId = qp.get('id') || qp.get('leadId');
+    if (targetLeadId) setSelectedLeadId(targetLeadId);
+  }, [location.search]);
   const [drawerTab, setDrawerTab] = useState('overview');
   const [isFormModalOpen, setIsFormModalOpen] = useState(false);
   const [editingLead, setEditingLead] = useState(null);
@@ -131,7 +150,7 @@ export default function Leads({ isEmbedded = false, initialOpenAI = false } = {}
           setEmployees(Array.isArray(res.data.data) ? res.data.data : []);
         }
       })
-      .catch(() => {});
+      .catch(() => { });
   }, []);
 
   const loadData = async () => {
@@ -162,6 +181,14 @@ export default function Leads({ isEmbedded = false, initialOpenAI = false } = {}
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    if (defaultOwnerFilter) setOwnerFilter(defaultOwnerFilter);
+  }, [defaultOwnerFilter]);
+
+  useEffect(() => {
+    if (initialViewMode) setViewMode(initialViewMode);
+  }, [initialViewMode]);
 
   useEffect(() => {
     const query = new URLSearchParams(location.search);
@@ -308,44 +335,49 @@ export default function Leads({ isEmbedded = false, initialOpenAI = false } = {}
   const handleBulkStageChange = async () => {
     if (!bulkStage || !selectedIds.length) return;
     try {
-      await Promise.all(
-        selectedIds.map((id) => apiClient.put(`/bd/leads/${id}`, { status: bulkStage }))
-      );
+      await apiClient.patch('/bd/leads/bulk', { ids: selectedIds, action: 'stage', status: bulkStage });
       setSelectedIds([]);
       setBulkStage('');
       loadData();
     } catch (err) {
-      alert('Error performing bulk stage update');
+      alert(err.response?.data?.message || 'Error performing bulk stage update');
     }
   };
 
   const handleBulkPriorityChange = async () => {
     if (!bulkPriority || !selectedIds.length) return;
     try {
-      await Promise.all(
-        selectedIds.map((id) => apiClient.put(`/bd/leads/${id}`, { priority: bulkPriority }))
-      );
+      await apiClient.patch('/bd/leads/bulk', { ids: selectedIds, action: 'priority', priority: bulkPriority });
       setSelectedIds([]);
       setBulkPriority('');
       loadData();
     } catch (err) {
-      alert('Error performing bulk priority update');
+      alert(err.response?.data?.message || 'Error performing bulk priority update');
     }
   };
 
   const handleBulkOwnerChange = async () => {
     if (!bulkOwner || !selectedIds.length) return;
     try {
-      await Promise.all(
-        selectedIds.map((id) =>
-          apiClient.post(`/bd/leads/${id}/assign`, { assigneeId: bulkOwner, reason: 'Bulk re-assignment from pipeline workspace' })
-        )
-      );
+      if (bulkOwner === '__unassign__') {
+        await apiClient.patch('/bd/leads/bulk', {
+          ids: selectedIds,
+          action: 'unassign',
+          reason: 'Bulk moved to Unassigned Admin Queue',
+        });
+      } else {
+        await apiClient.patch('/bd/leads/bulk', {
+          ids: selectedIds,
+          action: 'assign',
+          assigneeId: bulkOwner,
+          reason: 'Bulk re-assignment from pipeline workspace',
+        });
+      }
       setSelectedIds([]);
       setBulkOwner('');
       loadData();
     } catch (err) {
-      alert('Error performing bulk owner assignment');
+      alert(err.response?.data?.message || 'Error performing bulk owner assignment');
     }
   };
 
@@ -353,11 +385,11 @@ export default function Leads({ isEmbedded = false, initialOpenAI = false } = {}
     if (!selectedIds.length) return;
     if (!window.confirm(`Are you sure you want to archive/delete ${selectedIds.length} selected leads?`)) return;
     try {
-      await Promise.all(selectedIds.map((id) => apiClient.delete(`/bd/leads/${id}`)));
+      await apiClient.patch('/bd/leads/bulk', { ids: selectedIds, action: 'delete' });
       setSelectedIds([]);
       loadData();
     } catch (err) {
-      alert('Error deleting selected leads');
+      alert(err.response?.data?.message || 'Error deleting selected leads');
     }
   };
 
@@ -470,30 +502,36 @@ export default function Leads({ isEmbedded = false, initialOpenAI = false } = {}
     <div className="leads-workspace">
       {/* ── HEADER ── */}
       <div className="leads-header-bar">
-        <div>
-          <h1 className="leads-header-title">Leads &amp; Sales</h1>
-          <p className="leads-header-sub">
-            Manage your complete sales lifecycle from lead to client.
-          </p>
-        </div>
-        <div className="leads-header-actions">
-          <button
-            type="button"
-            className="leads-btn-action"
-            onClick={() => {
-              setImportResult(null);
-              setIsImportModalOpen(true);
-            }}
-          >
-            <span>📥</span> Import Leads
-          </button>
-          <button
-            type="button"
-            className="leads-btn-action"
-            onClick={handleExportCSV}
-          >
-            <span>📤</span> Export CSV
-          </button>
+        {!hideHeaderTitle && (
+          <div>
+            <h1 className="leads-header-title">Leads &amp; Sales</h1>
+            <p className="leads-header-sub">
+              Manage your complete sales lifecycle from lead to client.
+            </p>
+          </div>
+        )}
+        <div className="leads-header-actions" style={hideHeaderTitle ? { marginLeft: 'auto' } : undefined}>
+          {canLeadAction('create') && (
+            <button
+              type="button"
+              className="leads-btn-action"
+              onClick={() => {
+                setImportResult(null);
+                setIsImportModalOpen(true);
+              }}
+            >
+              <span>📥</span> Import Leads
+            </button>
+          )}
+          {canLeadAction('export') && (
+            <button
+              type="button"
+              className="leads-btn-action"
+              onClick={handleExportCSV}
+            >
+              <span>📤</span> Export CSV
+            </button>
+          )}
           <button
             type="button"
             className="leads-btn-action"
@@ -508,16 +546,18 @@ export default function Leads({ isEmbedded = false, initialOpenAI = false } = {}
           >
             <span>✨</span> {showAIAssistant ? 'Close AI Panel' : 'AI Assistant'}
           </button>
-          <button
-            type="button"
-            className="leads-btn-primary"
-            onClick={() => {
-              setEditingLead(null);
-              setIsFormModalOpen(true);
-            }}
-          >
-            <span>+</span> New Lead
-          </button>
+          {canLeadAction('create') && (
+            <button
+              type="button"
+              className="leads-btn-primary"
+              onClick={() => {
+                setEditingLead(null);
+                setIsFormModalOpen(true);
+              }}
+            >
+              <span>+</span> New Lead
+            </button>
+          )}
         </div>
       </div>
 
@@ -562,8 +602,8 @@ export default function Leads({ isEmbedded = false, initialOpenAI = false } = {}
 
         <div
           className="leads-kpi-item"
-          onClick={() => navigate('/dashboard/business-development?tab=meetings')}
-          title="Click to view scheduled meetings"
+          onClick={() => onNavigateTab ? onNavigateTab('follow-ups') : navigate('/dashboard/business-development?tab=meetings')}
+          title="Click to view scheduled meetings & follow-ups"
         >
           <div className="leads-kpi-top">
             <span className="leads-kpi-label">Meetings Today</span>
@@ -610,7 +650,7 @@ export default function Leads({ isEmbedded = false, initialOpenAI = false } = {}
 
         <div
           className="leads-kpi-item"
-          onClick={() => navigate('/dashboard/business-development?tab=reports')}
+          onClick={() => onNavigateTab ? onNavigateTab('reports') : navigate('/dashboard/business-development?tab=reports')}
           title="Click to view full conversion analytics"
         >
           <div className="leads-kpi-top">
@@ -695,6 +735,7 @@ export default function Leads({ isEmbedded = false, initialOpenAI = false } = {}
             onChange={(e) => setOwnerFilter(e.target.value)}
           >
             <option value="all">Owner: All</option>
+            <option value="unassigned">Unassigned (Admin Queue)</option>
             {employees.map((emp) => (
               <option key={emp._id} value={emp._id}>
                 {emp.firstName} {emp.lastName}
@@ -818,26 +859,31 @@ export default function Leads({ isEmbedded = false, initialOpenAI = false } = {}
               Apply Priority
             </button>
 
-            <select
-              className="leads-bulk-select"
-              value={bulkOwner}
-              onChange={(e) => setBulkOwner(e.target.value)}
-            >
-              <option value="">Assign Owner...</option>
-              {employees.map((emp) => (
-                <option key={emp._id} value={emp._id}>
-                  {emp.firstName} {emp.lastName}
-                </option>
-              ))}
-            </select>
-            <button
-              type="button"
-              className="leads-bulk-btn"
-              disabled={!bulkOwner}
-              onClick={handleBulkOwnerChange}
-            >
-              Apply Owner
-            </button>
+            {canLeadAction('assign') && (
+              <>
+                <select
+                  className="leads-bulk-select"
+                  value={bulkOwner}
+                  onChange={(e) => setBulkOwner(e.target.value)}
+                >
+                  <option value="">Assign / Unassign...</option>
+                  <option value="__unassign__">Move to Unassigned Queue</option>
+                  {employees.map((emp) => (
+                    <option key={emp._id} value={emp._id}>
+                      {emp.firstName} {emp.lastName}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  className="leads-bulk-btn"
+                  disabled={!bulkOwner}
+                  onClick={handleBulkOwnerChange}
+                >
+                  Apply Owner
+                </button>
+              </>
+            )}
 
             <button
               type="button"

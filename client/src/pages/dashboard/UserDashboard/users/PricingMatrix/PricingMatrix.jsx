@@ -1,5 +1,6 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useContext } from 'react';
 import apiClient from '../../../../../services/apiClient';
+import { AppContext } from '../../../../../context/AppContext';
 import UserLayout from '../components/UserLayout';
 import PricingReportsAnalysis from './PricingReportsAnalysis';
 import './PricingMatrix.css';
@@ -13,6 +14,11 @@ const formatINR = (val) =>
   }).format(val || 0);
 
 export default function PricingMatrix({ isEmbedded = false }) {
+  const { user } = useContext(AppContext) || {};
+  const canManageCatalog =
+    ['admin', 'super_admin'].includes(String(user?.role || '').toLowerCase()) ||
+    /head|lead|manager|director|admin/i.test(`${user?.designation || ''} ${user?.rbacRoleKey || ''}`);
+
   // Navigation Tabs
   const [activeTab, setActiveTab] = useState('overview');
 
@@ -106,6 +112,88 @@ export default function PricingMatrix({ isEmbedded = false }) {
   // Approval review state
   const [approvalDecision, setApprovalDecision] = useState('approve');
   const [approvalComments, setApprovalComments] = useState('');
+
+  // Service Catalog management modal state
+  const [isCatalogModalOpen, setIsCatalogModalOpen] = useState(false);
+  const [editingCatalogId, setEditingCatalogId] = useState(null);
+  const [catalogSubmitting, setCatalogSubmitting] = useState(false);
+  const [catalogForm, setCatalogForm] = useState({
+    name: '',
+    category: 'Web Development',
+    tier: 'Standard',
+    basePrice: '',
+    billingUnit: 'Project',
+    description: '',
+    features: '',
+  });
+
+  const handleOpenCatalogModal = (service = null) => {
+    if (service) {
+      setEditingCatalogId(service._id);
+      setCatalogForm({
+        name: service.name || '',
+        category: service.category || 'Web Development',
+        tier: service.tier || 'Standard',
+        basePrice: service.basePrice ?? '',
+        billingUnit: service.billingUnit || 'Project',
+        description: service.description || '',
+        features: Array.isArray(service.features) ? service.features.join(', ') : '',
+      });
+    } else {
+      setEditingCatalogId(null);
+      setCatalogForm({
+        name: '',
+        category: 'Web Development',
+        tier: 'Standard',
+        basePrice: '',
+        billingUnit: 'Project',
+        description: '',
+        features: '',
+      });
+    }
+    setIsCatalogModalOpen(true);
+  };
+
+  const handleSaveCatalogService = async (e) => {
+    e.preventDefault();
+    setCatalogSubmitting(true);
+    setErrorMsg('');
+    try {
+      const payload = {
+        ...catalogForm,
+        basePrice: Number(catalogForm.basePrice) || 0,
+        features: catalogForm.features
+          ? String(catalogForm.features).split(',').map((f) => f.trim()).filter(Boolean)
+          : [],
+      };
+      if (editingCatalogId) {
+        await apiClient.put(`/bd/services/${editingCatalogId}`, payload);
+        setSuccessMsg('Service catalog item updated in MongoDB Atlas.');
+      } else {
+        await apiClient.post('/bd/services', payload);
+        setSuccessMsg('New catalog service created in MongoDB Atlas.');
+      }
+      setIsCatalogModalOpen(false);
+      const resCat = await apiClient.get('/bd/services');
+      setCatalog(resCat.data?.data || []);
+    } catch (err) {
+      setErrorMsg(err.response?.data?.message || 'Failed to save catalog service');
+    } finally {
+      setCatalogSubmitting(false);
+    }
+  };
+
+  const handleDeleteCatalogService = async (service) => {
+    if (!window.confirm(`Deactivate catalog item "${service.name}"?`)) return;
+    try {
+      await apiClient.delete(`/bd/services/${service._id}`);
+      setSuccessMsg(`Catalog item "${service.name}" deactivated.`);
+      const resCat = await apiClient.get('/bd/services');
+      setCatalog(resCat.data?.data || []);
+    } catch (err) {
+      setErrorMsg(err.response?.data?.message || 'Failed to delete catalog service');
+    }
+  };
 
   // Auto-clear notification messages
   useEffect(() => {
@@ -948,13 +1036,24 @@ export default function PricingMatrix({ isEmbedded = false }) {
             <div style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--prc-slate-700)' }}>
               Connected Official Service Catalog ({catalog.length} Items)
             </div>
-            <button
-              type="button"
-              className="prc-btn prc-btn-primary"
-              onClick={() => handleOpenCreate()}
-            >
-              + Create Pricing Rule from Catalog
-            </button>
+            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+              {canManageCatalog && (
+                <button
+                  type="button"
+                  className="prc-btn prc-btn-primary"
+                  onClick={() => handleOpenCatalogModal(null)}
+                >
+                  + Add Service Item
+                </button>
+              )}
+              <button
+                type="button"
+                className="prc-btn prc-btn-secondary"
+                onClick={() => handleOpenCreate()}
+              >
+                + Create Pricing Rule from Catalog
+              </button>
+            </div>
           </div>
 
           <div className="prc-table-container">
@@ -1022,6 +1121,25 @@ export default function PricingMatrix({ isEmbedded = false }) {
                         >
                           Simulate
                         </button>
+                        {canManageCatalog && (
+                          <>
+                            <button
+                              type="button"
+                              className="prc-action-btn"
+                              onClick={() => handleOpenCatalogModal(item)}
+                            >
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              className="prc-action-btn"
+                              style={{ color: '#dc2626' }}
+                              onClick={() => handleDeleteCatalogService(item)}
+                            >
+                              Remove
+                            </button>
+                          </>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -2605,6 +2723,96 @@ export default function PricingMatrix({ isEmbedded = false }) {
           </div>
         </div>
       )}
+
+      {isCatalogModalOpen && (
+        <div className="prc-modal-overlay" onClick={() => setIsCatalogModalOpen(false)}>
+          <div className="prc-modal-box" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '560px' }}>
+            <div className="prc-modal-header">
+              <h3>{editingCatalogId ? 'Edit Service Catalog Item' : 'Add Service Catalog Item'}</h3>
+              <button type="button" className="prc-modal-close" onClick={() => setIsCatalogModalOpen(false)}>&times;</button>
+            </div>
+            <form onSubmit={handleSaveCatalogService} className="prc-modal-body" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem' }}>
+              <div style={{ gridColumn: '1 / -1' }}>
+                <label>Service / Product Name *</label>
+                <input
+                  type="text"
+                  required
+                  value={catalogForm.name}
+                  onChange={(e) => setCatalogForm({ ...catalogForm, name: e.target.value })}
+                  placeholder="e.g. Enterprise CRM Implementation"
+                />
+              </div>
+              <div>
+                <label>Category *</label>
+                <input
+                  type="text"
+                  required
+                  value={catalogForm.category}
+                  onChange={(e) => setCatalogForm({ ...catalogForm, category: e.target.value })}
+                />
+              </div>
+              <div>
+                <label>Tier</label>
+                <select
+                  value={catalogForm.tier}
+                  onChange={(e) => setCatalogForm({ ...catalogForm, tier: e.target.value })}
+                >
+                  <option value="Basic">Basic</option>
+                  <option value="Standard">Standard</option>
+                  <option value="Premium">Premium</option>
+                  <option value="Enterprise">Enterprise</option>
+                </select>
+              </div>
+              <div>
+                <label>Base Price (₹) *</label>
+                <input
+                  type="number"
+                  min="0"
+                  required
+                  value={catalogForm.basePrice}
+                  onChange={(e) => setCatalogForm({ ...catalogForm, basePrice: e.target.value })}
+                />
+              </div>
+              <div>
+                <label>Billing Unit</label>
+                <select
+                  value={catalogForm.billingUnit}
+                  onChange={(e) => setCatalogForm({ ...catalogForm, billingUnit: e.target.value })}
+                >
+                  <option value="Project">Project</option>
+                  <option value="Month">Month</option>
+                  <option value="Hour">Hour</option>
+                  <option value="User">User</option>
+                  <option value="Year">Year</option>
+                </select>
+              </div>
+              <div style={{ gridColumn: '1 / -1' }}>
+                <label>Description</label>
+                <textarea
+                  rows="2"
+                  value={catalogForm.description}
+                  onChange={(e) => setCatalogForm({ ...catalogForm, description: e.target.value })}
+                />
+              </div>
+              <div style={{ gridColumn: '1 / -1' }}>
+                <label>Key Features (comma separated)</label>
+                <input
+                  type="text"
+                  value={catalogForm.features}
+                  onChange={(e) => setCatalogForm({ ...catalogForm, features: e.target.value })}
+                  placeholder="Custom UI, API Integration, 90-Day Support"
+                />
+              </div>
+              <div className="prc-modal-footer" style={{ gridColumn: '1 / -1' }}>
+                <button type="button" className="prc-btn prc-btn-secondary" onClick={() => setIsCatalogModalOpen(false)}>Cancel</button>
+                <button type="submit" className="prc-btn prc-btn-primary" disabled={catalogSubmitting}>
+                  {catalogSubmitting ? 'Saving...' : editingCatalogId ? 'Update Service' : 'Save Service'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 
@@ -2615,7 +2823,7 @@ export default function PricingMatrix({ isEmbedded = false }) {
 
   // Standalone mode: wrap in standard UserLayout
   return (
-    <UserLayout activeTab="pricing">
+    <UserLayout activeTab="pricing" pageTitle="Pricing Matrix & Service Catalog">
       {renderContent()}
     </UserLayout>
   );

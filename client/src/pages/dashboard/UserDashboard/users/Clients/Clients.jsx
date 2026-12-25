@@ -121,8 +121,15 @@ const formatDateTime = (val) =>
     })
     : '—';
 
-export default function Clients({ isEmbedded = false, initialClientTab = '' } = {}) {
-  const { user } = useContext(AppContext) || {};
+export default function Clients({
+  isEmbedded = false,
+  initialClientTab = '',
+  defaultOwnerFilter = 'all',
+  hideHeaderTitle = false,
+} = {}) {
+  const { user, can } = useContext(AppContext) || {};
+  const isPrivilegedRole = ['admin', 'super_admin'].includes(String(user?.role || '').toLowerCase());
+  const canClientAction = (action) => !isPrivilegedRole || !can || can('crm', 'clients', action);
   const { id: routeClientId } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
@@ -189,10 +196,14 @@ export default function Clients({ isEmbedded = false, initialClientTab = '' } = 
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [healthFilter, setHealthFilter] = useState('all');
-  const [ownerFilter, setOwnerFilter] = useState('all');
+  const [ownerFilter, setOwnerFilter] = useState(defaultOwnerFilter || 'all');
   const [industryFilter, setIndustryFilter] = useState('all');
   const [priorityFilter, setPriorityFilter] = useState('all');
   const [sourceFilter, setSourceFilter] = useState('all');
+  const [selectedClientIds, setSelectedClientIds] = useState([]);
+  const [bulkStatus, setBulkStatus] = useState('');
+  const [bulkHealth, setBulkHealth] = useState('');
+  const [bulkOwner, setBulkOwner] = useState('');
 
   // Sorting & Pagination
   const [sortBy, setSortBy] = useState('createdAt');
@@ -225,6 +236,25 @@ export default function Clients({ isEmbedded = false, initialClientTab = '' } = 
   const [activityTypeFilter, setActivityTypeFilter] = useState('all');
 
 
+
+  useEffect(() => {
+    if (defaultOwnerFilter) setOwnerFilter(defaultOwnerFilter);
+  }, [defaultOwnerFilter]);
+
+  const handleBulkClientAction = async (payload) => {
+    if (selectedClientIds.length === 0) return;
+    try {
+      await apiClient.patch('/bd/clients/bulk', { ids: selectedClientIds, ...payload });
+      showToast(`Updated ${selectedClientIds.length} client(s).`);
+      setSelectedClientIds([]);
+      setBulkStatus('');
+      setBulkHealth('');
+      setBulkOwner('');
+      refreshAllData();
+    } catch (err) {
+      alert(err.response?.data?.message || 'Bulk client update failed.');
+    }
+  };
 
   // Header Action Modals
   const [showImportModal, setShowImportModal] = useState(false);
@@ -279,6 +309,14 @@ export default function Clients({ isEmbedded = false, initialClientTab = '' } = 
       setConvertingLeadId(null);
     }
   };
+
+  // Open Add Client modal via ?action=create
+  useEffect(() => {
+    const qp = new URLSearchParams(window.location.search);
+    if (qp.get('action') === 'create') {
+      setShowAddModal(true);
+    }
+  }, []);
 
   // Debounce search input
   useEffect(() => {
@@ -355,7 +393,6 @@ export default function Clients({ isEmbedded = false, initialClientTab = '' } = 
     if (internalTab === 'followups') loadAllFollowUps();
     if (internalTab === 'activities') loadAllActivities();
     if (internalTab === 'opportunities') loadAllOpportunities();
-    if (internalTab === 'recommendations') loadAssistantOverview();
   };
 
   const fetchEmployees = async () => {
@@ -724,38 +761,46 @@ export default function Clients({ isEmbedded = false, initialClientTab = '' } = 
 
       {/* ── SECTION 2.A: PAGE HEADER ── */}
       <div className="bd-clients-header">
-        <div className="bd-clients-title">
-          <h2>Client Relationship Management</h2>
-          <p>Manage client accounts, relationships, contracts, delivery and growth.</p>
-        </div>
-        <div className="bd-clients-actions">
-          <button
-            type="button"
-            onClick={() => setShowImportModal(true)}
-            className="client-btn client-btn-secondary"
-            title="Import clients from CSV spreadsheet"
-          >
-            <ImportIcon /> Import Clients
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowExportModal(true)}
-            className="client-btn client-btn-secondary"
-            title="Export clients to CSV format"
-          >
-            <ExportIcon /> Export CSV
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setClientToEdit(null);
-              setShowAddModal(true);
-            }}
-            className="client-btn client-btn-primary"
-            title="Add a new client account"
-          >
-            <PlusIcon /> Add Client
-          </button>
+        {!hideHeaderTitle && (
+          <div className="bd-clients-title">
+            <h2>Client Relationship Management</h2>
+            <p>Manage client accounts, relationships, contracts, delivery and growth.</p>
+          </div>
+        )}
+        <div className="bd-clients-actions" style={hideHeaderTitle ? { marginLeft: 'auto' } : undefined}>
+          {canClientAction('create') && (
+            <button
+              type="button"
+              onClick={() => setShowImportModal(true)}
+              className="client-btn client-btn-secondary"
+              title="Import clients from CSV spreadsheet"
+            >
+              <ImportIcon /> Import Clients
+            </button>
+          )}
+          {canClientAction('export') && (
+            <button
+              type="button"
+              onClick={() => setShowExportModal(true)}
+              className="client-btn client-btn-secondary"
+              title="Export clients to CSV format"
+            >
+              <ExportIcon /> Export CSV
+            </button>
+          )}
+          {canClientAction('create') && (
+            <button
+              type="button"
+              onClick={() => {
+                setClientToEdit(null);
+                setShowAddModal(true);
+              }}
+              className="client-btn client-btn-primary"
+              title="Add a new client account"
+            >
+              <PlusIcon /> Add Client
+            </button>
+          )}
         </div>
       </div>
 
@@ -1375,6 +1420,7 @@ export default function Clients({ isEmbedded = false, initialClientTab = '' } = 
                 }}
               >
                 <option value="all">All Account Owners</option>
+                <option value="unassigned">Unassigned (Admin Queue)</option>
                 {employees.map((emp) => (
                   <option key={emp._id} value={emp._id}>
                     {emp.firstName} {emp.lastName}
@@ -1512,12 +1558,93 @@ export default function Clients({ isEmbedded = false, initialClientTab = '' } = 
               )}
             </div>
           ) : viewMode === 'table' ? (
-            /* ── VIEW A: TABLE VIEW (All 13 Requested Columns) ── */
+            /* ── VIEW A: TABLE VIEW (All 13 Requested Columns + Bulk Actions) ── */
             <div className="client-table-container">
+              {selectedClientIds.length > 0 && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.6rem', padding: '0.7rem 1rem', background: '#0f172a', color: '#ffffff', borderRadius: '10px 10px 0 0', fontSize: '0.8rem' }}>
+                  <span><strong>{selectedClientIds.length}</strong> client(s) selected</span>
+                  <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap', alignItems: 'center' }}>
+                    <select value={bulkStatus} onChange={(e) => setBulkStatus(e.target.value)} style={{ padding: '0.32rem 0.5rem', borderRadius: '6px' }}>
+                      <option value="">Set Status...</option>
+                      {['Active', 'Prospect', 'Onboarding', 'Inactive', 'On Hold', 'Completed', 'Archived'].map((s) => (
+                        <option key={s} value={s}>{s}</option>
+                      ))}
+                    </select>
+                    <button type="button" className="client-btn-sm" disabled={!bulkStatus} onClick={() => handleBulkClientAction({ action: 'status', status: bulkStatus })}>
+                      Apply
+                    </button>
+
+                    <select value={bulkHealth} onChange={(e) => setBulkHealth(e.target.value)} style={{ padding: '0.32rem 0.5rem', borderRadius: '6px' }}>
+                      <option value="">Set Health...</option>
+                      <option value="Healthy">Healthy</option>
+                      <option value="Attention">Needs Attention</option>
+                      <option value="At Risk">At Risk</option>
+                    </select>
+                    <button type="button" className="client-btn-sm" disabled={!bulkHealth} onClick={() => handleBulkClientAction({ action: 'health', health: bulkHealth })}>
+                      Apply
+                    </button>
+
+                    {canClientAction('assign') && (
+                      <>
+                        <select value={bulkOwner} onChange={(e) => setBulkOwner(e.target.value)} style={{ padding: '0.32rem 0.5rem', borderRadius: '6px' }}>
+                          <option value="">Assign / Unassign...</option>
+                          <option value="__unassign__">Move to Unassigned Queue</option>
+                          {employees.map((emp) => (
+                            <option key={emp._id} value={emp._id}>{emp.firstName} {emp.lastName}</option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          className="client-btn-sm"
+                          disabled={!bulkOwner}
+                          onClick={() =>
+                            handleBulkClientAction(
+                              bulkOwner === '__unassign__'
+                                ? { action: 'unassign', reason: 'Bulk moved to Unassigned Admin Queue' }
+                                : { action: 'assign', ownerId: bulkOwner, reason: 'Bulk owner assignment' }
+                            )
+                          }
+                        >
+                          Assign
+                        </button>
+                      </>
+                    )}
+
+                    {canClientAction('delete') && (
+                      <button
+                        type="button"
+                        className="client-btn-sm"
+                        style={{ background: '#dc2626', color: '#ffffff', borderColor: '#dc2626' }}
+                        onClick={() => {
+                          if (window.confirm(`Archive ${selectedClientIds.length} selected client(s)?`)) {
+                            handleBulkClientAction({ action: 'archive' });
+                          }
+                        }}
+                      >
+                        Archive Selected
+                      </button>
+                    )}
+                    <button type="button" className="client-btn-sm" onClick={() => setSelectedClientIds([])}>Clear</button>
+                  </div>
+                </div>
+              )}
               <div className="client-table-scroll-wrapper">
                 <table className="client-master-table">
                   <thead>
                     <tr>
+                      <th style={{ width: '32px' }}>
+                        <input
+                          type="checkbox"
+                          checked={paginatedClients.length > 0 && paginatedClients.every((c) => selectedClientIds.includes(c._id))}
+                          onChange={(e) => {
+                            if (e.target.checked) {
+                              setSelectedClientIds(paginatedClients.map((c) => c._id));
+                            } else {
+                              setSelectedClientIds([]);
+                            }
+                          }}
+                        />
+                      </th>
                       <th onClick={() => handleSort('clientCode')} style={{ cursor: 'pointer' }}>
                         Client ID {sortBy === 'clientCode' ? (sortOrder === 'asc' ? '↑' : '↓') : ''}
                       </th>
@@ -1553,6 +1680,17 @@ export default function Clients({ isEmbedded = false, initialClientTab = '' } = 
                   <tbody>
                     {paginatedClients.map((c) => (
                       <tr key={c._id}>
+                        <td>
+                          <input
+                            type="checkbox"
+                            checked={selectedClientIds.includes(c._id)}
+                            onChange={() =>
+                              setSelectedClientIds((prev) =>
+                                prev.includes(c._id) ? prev.filter((id) => id !== c._id) : [...prev, c._id]
+                              )
+                            }
+                          />
+                        </td>
                         {/* 1. Client ID */}
                         <td>
                           <span className="client-code-tag">{c.clientCode || 'CL-NEW'}</span>
@@ -1611,8 +1749,8 @@ export default function Clients({ isEmbedded = false, initialClientTab = '' } = 
 
                         {/* 7. Account Owner */}
                         <td>
-                          <span style={{ fontSize: '0.8rem', fontWeight: 600, color: '#1e293b' }}>
-                            {c.owner ? `${c.owner.firstName} ${c.owner.lastName || ''}` : 'Team'}
+                          <span style={{ fontSize: '0.8rem', fontWeight: 600, color: c.owner ? '#1e293b' : '#ea580c' }}>
+                            {c.owner ? `${c.owner.firstName} ${c.owner.lastName || ''}` : 'Unassigned'}
                           </span>
                         </td>
 

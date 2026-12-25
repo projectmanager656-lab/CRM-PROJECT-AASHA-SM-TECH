@@ -37,7 +37,47 @@ export const BDController = {
 
   assignLead: asyncHandler(async (req, res) => {
     const data = await BDService.assignLead(req.params.id, req.body, req.user);
-    res.json(successResponse(data, 'Lead assigned successfully'));
+    res.json(successResponse(data, 'Lead assignment updated successfully'));
+  }),
+
+  checkLeadDuplicate: asyncHandler(async (req, res) => {
+    const data = await BDService.checkLeadDuplicate(req.body || req.query || {}, req.user);
+    res.json(successResponse(data, 'Duplicate check completed'));
+  }),
+
+  bulkUpdateLeads: asyncHandler(async (req, res) => {
+    const data = await BDService.bulkUpdateLeads(req.body || {}, req.user);
+    res.json(successResponse(data, 'Bulk lead operation completed'));
+  }),
+
+  listLeadTasks: asyncHandler(async (req, res) => {
+    const data = await BDService.listLeadTasks(req.params.id, req.user);
+    res.json(successResponse(data, 'Lead tasks retrieved'));
+  }),
+
+  createLeadTask: asyncHandler(async (req, res) => {
+    const data = await BDService.createLeadTask(req.params.id, req.body || {}, req.user);
+    res.status(201).json(createdResponse(data, 'Lead task created'));
+  }),
+
+  updateLeadTaskStatus: asyncHandler(async (req, res) => {
+    const data = await BDService.updateLeadTaskStatus(req.params.id, req.params.taskId, req.body?.status, req.user);
+    res.json(successResponse(data, 'Lead task updated'));
+  }),
+
+  addLeadAttachment: asyncHandler(async (req, res) => {
+    const data = await BDService.addLeadAttachment(req.params.id, req.file, req.body || {}, req.user);
+    res.status(201).json(createdResponse(data, 'Lead document attached'));
+  }),
+
+  downloadLeadAttachment: asyncHandler(async (req, res) => {
+    const { att, filePath } = await BDService.getLeadAttachment(req.params.id, req.params.attachmentId, req.user);
+    res.download(filePath, att.name);
+  }),
+
+  deleteLeadAttachment: asyncHandler(async (req, res) => {
+    const data = await BDService.deleteLeadAttachment(req.params.id, req.params.attachmentId, req.user);
+    res.json(successResponse(data, 'Lead attachment removed'));
   }),
 
   qualifyLead: asyncHandler(async (req, res) => {
@@ -62,18 +102,18 @@ export const BDController = {
 
   getLeadsRecommendationsOverview: asyncHandler(async (req, res) => {
     const data = await BDService.getLeadsRecommendationsOverview(req.user);
-    res.json(successResponse(data, 'Leads AI recommendations overview retrieved'));
+    res.json(successResponse(data, 'Lead AI overview retrieved'));
   }),
 
   getLeadRecommendation: asyncHandler(async (req, res) => {
-    const action = req.body.actionType || req.body.action || req.query.actionType || req.query.action || 'follow_up';
+    const action = req.body?.actionType || req.body?.action || req.query?.actionType || 'conversion';
     const data = await BDService.generateLeadRecommendation(req.params.id, action, req.user);
-    res.json(successResponse(data, 'Lead recommendation generated'));
+    res.json(successResponse(data, 'Lead AI recommendation generated'));
   }),
 
   handleLeadsAIChat: asyncHandler(async (req, res) => {
-    const data = await BDService.handleLeadsAIChat(req.body, req.user);
-    res.json(successResponse(data, 'Leads AI chat response generated'));
+    const data = await BDService.handleLeadsAIChat(req.body || {}, req.user);
+    res.json(successResponse(data, 'Lead AI chat response generated'));
   }),
 
   // ── ACTIVITIES ─────────────────────────────────────────────────────────────
@@ -461,7 +501,13 @@ export const BDController = {
 
   // ── TARGETS ────────────────────────────────────────────────────────────────
   getTargets: asyncHandler(async (req, res) => {
-    const data = await BDService.getTargets(req.query.userId || req.user.userId, req.query.month, req.query.year);
+    const data = await BDService.getTargets(
+      req.query.userId || req.user.userId,
+      req.query.month,
+      req.query.year,
+      req.query.periodType || 'monthly',
+      req.user
+    );
     res.json(successResponse(data, 'Targets retrieved'));
   }),
 
@@ -540,7 +586,42 @@ export const BDController = {
 
   updateClientOwner: asyncHandler(async (req, res) => {
     const data = await BDService.updateClientOwner(req.params.id, req.body, req.user);
-    res.json(successResponse(data, 'Client owner reassigned'));
+    res.json(successResponse(data, 'Client ownership updated'));
+  }),
+
+  bulkUpdateClients: asyncHandler(async (req, res) => {
+    const data = await BDService.bulkUpdateClients(req.body || {}, req.user);
+    res.json(successResponse(data, 'Bulk client operation completed'));
+  }),
+
+  listClientTasks: asyncHandler(async (req, res) => {
+    const data = await BDService.listClientTasks(req.params.id, req.user);
+    res.json(successResponse(data, 'Client tasks retrieved'));
+  }),
+
+  createClientTask: asyncHandler(async (req, res) => {
+    const data = await BDService.createClientTask(req.params.id, req.body || {}, req.user);
+    res.status(201).json(createdResponse(data, 'Client task created'));
+  }),
+
+  updateClientTaskStatus: asyncHandler(async (req, res) => {
+    const data = await BDService.updateClientTaskStatus(req.params.id, req.params.taskId, req.body?.status, req.user);
+    res.json(successResponse(data, 'Client task updated'));
+  }),
+
+  addClientAttachment: asyncHandler(async (req, res) => {
+    const data = await BDService.addClientAttachment(req.params.id, req.file, req.body || {}, req.user);
+    res.status(201).json(createdResponse(data, 'Client document attached'));
+  }),
+
+  downloadClientAttachment: asyncHandler(async (req, res) => {
+    const { att, filePath } = await BDService.getClientAttachment(req.params.id, req.params.attachmentId, req.user);
+    res.download(filePath, att.name);
+  }),
+
+  deleteClientAttachment: asyncHandler(async (req, res) => {
+    const data = await BDService.deleteClientAttachment(req.params.id, req.params.attachmentId, req.user);
+    res.json(successResponse(data, 'Client document removed'));
   }),
 
   updateClientHealth: asyncHandler(async (req, res) => {
@@ -741,8 +822,13 @@ export const BDController = {
   }),
 
   handleClientAIChat: asyncHandler(async (req, res) => {
-    const data = await BDService.handleClientAIChat(req.params.id, req.body?.query, req.user);
+    const data = await BDService.handleClientAIChat(req.params.id, req.body || {}, req.user);
     res.json(successResponse(data, 'Client AI chat response generated'));
+  }),
+
+  getBDTeamOverview: asyncHandler(async (req, res) => {
+    const data = await BDService.getBDTeamOverview(req.user, req.query || {});
+    res.json(successResponse(data, 'BD Team overview retrieved'));
   }),
 
   // ── REPORTS & ANALYTICS ──────────────────────────────────────────────────

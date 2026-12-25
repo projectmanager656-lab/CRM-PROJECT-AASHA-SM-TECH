@@ -227,7 +227,7 @@ export default function BDActivitiesMaster() {
         apiClient.get('/bd/leads', { params: { limit: 200 } }).catch(() => ({ data: { data: [] } })),
         apiClient.get('/bd/clients', { params: { limit: 200 } }).catch(() => ({ data: { data: [] } })),
         apiClient.get('/bd/deals', { params: { limit: 200 } }).catch(() => ({ data: { data: [] } })),
-        apiClient.get('/users', { params: { limit: 200 } }).catch(() => ({ data: { data: [] } })),
+        apiClient.get('/bd/employees').catch(() => ({ data: { data: [] } })),
       ]);
 
       if (leadsRes.data?.success) {

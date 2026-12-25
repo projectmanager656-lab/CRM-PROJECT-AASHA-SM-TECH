@@ -103,10 +103,9 @@ const disconnectDB = async () => {
     await mongoose.disconnect();
     logger.info('MongoDB disconnected successfully');
   } catch (error) {
-    logger.error(`MongoDB disconnection failed: ${error.message}`);
+    logger.error(`Error disconnecting from MongoDB: ${error.message}`);
     throw error;
   }
 };
 
 export { connectDB, disconnectDB };
-

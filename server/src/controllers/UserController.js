@@ -4,7 +4,7 @@ import { asyncHandler } from '../utils/asyncHandler.js';
 
 export class UserController {
   static getUsers = asyncHandler(async (req, res) => {
-    const users = await UserService.getAllUsers({ department: req.query.department });
+    const users = await UserService.getAllUsers({ department: req.query.department }, req.user);
     res.json(successResponse(users, 'Users retrieved successfully'));
   });
 
@@ -41,6 +41,21 @@ export class UserController {
   static deactivateUser = asyncHandler(async (req, res) => {
     const user = await UserService.deactivateUser(req.params.id, req.user?.userId);
     res.json(successResponse(user, 'User deactivated successfully'));
+  });
+
+  static listTransfers = asyncHandler(async (req, res) => {
+    const transfers = await UserService.listTransfers(req.params.id || req.query.employeeId || null);
+    res.json(successResponse(transfers, 'Internal transfers retrieved successfully'));
+  });
+
+  static createTransferRequest = asyncHandler(async (req, res) => {
+    const transfer = await UserService.createTransferRequest(req.params.id, req.body, req.user?.userId);
+    res.status(201).json(successResponse(transfer, 'Internal transfer request submitted successfully'));
+  });
+
+  static decideTransferRequest = asyncHandler(async (req, res) => {
+    const transfer = await UserService.decideTransferRequest(req.params.transferId, req.body, req.user?.userId);
+    res.json(successResponse(transfer, 'Internal transfer decision recorded successfully'));
   });
 }
 

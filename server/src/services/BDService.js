@@ -1,3 +1,5 @@
+import fs from 'fs';
+import path from 'path';
 import mongoose from 'mongoose';
 import Lead from '../models/Lead.js';
 import Client from '../models/Client.js';
@@ -14,27 +16,106 @@ import Handover from '../models/Handover.js';
 import BDTarget from '../models/BDTarget.js';
 import SavedBDReport from '../models/SavedBDReport.js';
 import ServiceCatalog from '../models/ServiceCatalog.js';
-import FinanceAudit from '../models/FinanceAudit.js';
 import { createForbiddenError, createNotFoundError, createValidationError } from '../utils/apiError.js';
 
 export class BDService {
+  static userObjectId(user) {
+    const raw = user?.userId || user?._id;
+    return raw && mongoose.Types.ObjectId.isValid(raw) ? new mongoose.Types.ObjectId(raw) : null;
+  }
+
+  static async generateUniqueInvoiceNumber() {
+    const year = new Date().getFullYear();
+    const prefix = `INV-${year}-`;
+    const latest = await Invoice.find({ invoiceNumber: { $regex: `^${prefix}` } })
+      .select('invoiceNumber')
+      .sort({ invoiceNumber: -1 })
+      .limit(20)
+      .lean();
+    let maxSeq = await Invoice.countDocuments();
+    latest.forEach((doc) => {
+      const m = String(doc.invoiceNumber || '').match(/(\d+)$/);
+      if (m) {
+        const n = parseInt(m[1], 10);
+        if (!Number.isNaN(n) && n > maxSeq) maxSeq = n;
+      }
+    });
+    let seq = maxSeq + 1;
+    let candidate = `${prefix}${String(seq).padStart(4, '0')}`;
+    while (await Invoice.exists({ invoiceNumber: candidate })) {
+      seq += 1;
+      candidate = `${prefix}${String(seq).padStart(4, '0')}`;
+    }
+    return candidate;
+  }
+
+  static normalizeDept(user) {
+    return String(user?.department || user?.jobDetails?.department || '').trim().toUpperCase();
+  }
+
+  static isBDDept(dept) {
+    return ['BUSINESS DEVELOPMENT', 'BD', 'SALES', 'BUSINESS', 'SALES & BD', 'BD DEPARTMENT'].includes(String(dept || '').trim().toUpperCase());
+  }
+
   static isPrivileged(user) {
     const role = String(user?.role || '').toLowerCase();
-    const dept = String(user?.department || user?.jobDetails?.department || '').trim().toUpperCase();
-    return ['admin', 'super_admin'].includes(role) || dept === 'HR';
+    const dept = this.normalizeDept(user);
+    return ['admin', 'super_admin'].includes(role) || ['HR', 'HUMAN RESOURCES', 'HUMAN RESOURCE', 'HR DEPARTMENT', 'HR & ADMIN', 'PEOPLE & HR'].includes(dept);
   }
 
   static isBDManager(user) {
-    const role = String(user?.role || '').toLowerCase();
-    const dept = String(user?.department || user?.jobDetails?.department || '').trim().toUpperCase();
+    if (this.isPrivileged(user)) return true;
+    const dept = this.normalizeDept(user);
     const desig = String(user?.designation || user?.jobDetails?.designation || '').trim().toUpperCase();
-    return this.isPrivileged(user) || (dept === 'BUSINESS DEVELOPMENT' && (desig.includes('HEAD') || desig.includes('LEAD') || desig.includes('MANAGER')));
+    const rbacKey = String(user?.rbacRoleKey || '').trim().toLowerCase();
+    const hasManagerRole = ['head', 'lead', 'manager', 'director', 'vp', 'admin'].some((k) => desig.includes(k.toUpperCase()) || rbacKey.includes(k));
+    return this.isBDDept(dept) && hasManagerRole;
   }
 
   static isBDStaff(user) {
-    const role = String(user?.role || '').toLowerCase();
-    const dept = String(user?.department || user?.jobDetails?.department || '').trim().toUpperCase();
-    return this.isPrivileged(user) || dept === 'BUSINESS DEVELOPMENT' || dept === 'SALES';
+    if (this.isPrivileged(user)) return true;
+    const dept = this.normalizeDept(user);
+    const rbacKey = String(user?.rbacRoleKey || '').trim().toLowerCase();
+    return this.isBDDept(dept) || rbacKey.includes('bd') || rbacKey.includes('sales');
+  }
+
+  static assertBDManager(user, msg = 'Only Business Development Head/Manager or Admin can perform this action') {
+    if (!this.isBDManager(user)) {
+      throw createForbiddenError(msg);
+    }
+  }
+
+  static canAccessOwnedDoc(doc, user, extraFields = []) {
+    if (this.isBDManager(user)) return true;
+    const uid = String(user?.userId || user?._id || '');
+    if (!uid) return false;
+    const fields = ['owner', 'createdBy', 'user', 'bdOwner', 'assignedTo', ...extraFields];
+    for (const f of fields) {
+      const val = doc?.[f];
+      if (!val) continue;
+      if (Array.isArray(val)) {
+        if (val.some((v) => String(v?._id || v) === uid)) return true;
+      } else if (String(val?._id || val) === uid) {
+        return true;
+      }
+    }
+    if (Array.isArray(doc?.sharedWith) && doc.sharedWith.some((v) => String(v?._id || v) === uid)) return true;
+    if (Array.isArray(doc?.participants) && doc.participants.some((v) => String(v?._id || v) === uid)) return true;
+    return false;
+  }
+
+  static clientScope(user) {
+    if (this.isBDManager(user)) return {};
+    const uid = this.userObjectId(user);
+    if (!uid) return { _id: null };
+    return { $or: [{ owner: uid }, { sharedWith: uid }, { createdBy: uid }] };
+  }
+
+  static proposalScope(user) {
+    if (this.isBDManager(user)) return {};
+    const uid = this.userObjectId(user);
+    if (!uid) return { _id: null };
+    return { createdBy: uid };
   }
 
   static computeClientHealth(client, { lastActivityDate, hasOverdueInvoices, overdueInvoicesCount, overdueFollowUpsCount } = {}) {
@@ -166,9 +247,10 @@ export class BDService {
       .reduce((acc, l) => acc + (Number(l.estimatedValue) || 0), 0);
 
     // 3. Proposals & Quotations metrics
+    const propScope = this.proposalScope(user);
     const [openProposals, openQuotations] = await Promise.all([
-      Proposal.countDocuments({ documentType: 'Proposal', status: { $in: ['Draft', 'Pending Approval', 'Sent'] } }),
-      Proposal.countDocuments({ documentType: 'Quotation', status: { $in: ['Draft', 'Pending Approval', 'Sent'] } }),
+      Proposal.countDocuments({ ...propScope, isArchived: { $ne: true }, documentType: 'Proposal', status: { $in: ['Draft', 'Pending Approval', 'Sent'] } }),
+      Proposal.countDocuments({ ...propScope, isArchived: { $ne: true }, documentType: 'Quotation', status: { $in: ['Draft', 'Pending Approval', 'Sent'] } }),
     ]);
 
     // 4. Follow-up metrics
@@ -209,25 +291,36 @@ export class BDService {
     const monthWonDeals = deals.filter((d) => new Date(d.createdAt) >= startOfMonth && new Date(d.createdAt) <= endOfMonth);
     const monthWonRevenue = monthWonDeals.reduce((sum, d) => sum + (Number(d.finalValue) || 0), 0);
     const monthLeadsCount = allLeadsForValue.filter((l) => new Date(l.createdAt) >= startOfMonth && new Date(l.createdAt) <= endOfMonth).length;
+    const monthMeetingsCount = await Activity.countDocuments({
+      ...actScope,
+      type: 'Meeting',
+      isArchived: { $ne: true },
+      createdAt: { $gte: startOfMonth, $lte: endOfMonth },
+    });
 
     const targets = {
       leadTarget: targetDoc?.leadTarget || 0,
       leadActual: monthLeadsCount,
       leadAchievementPct: targetDoc?.leadTarget ? Math.min(100, Math.round((monthLeadsCount / targetDoc.leadTarget) * 100)) : 0,
+      meetingTarget: targetDoc?.meetingTarget || 0,
+      meetingActual: monthMeetingsCount,
+      meetingAchievementPct: targetDoc?.meetingTarget ? Math.min(100, Math.round((monthMeetingsCount / targetDoc.meetingTarget) * 100)) : 0,
       revenueTarget: targetDoc?.revenueTarget || 0,
       revenueActual: monthWonRevenue,
       revenueAchievementPct: targetDoc?.revenueTarget ? Math.min(100, Math.round((monthWonRevenue / targetDoc.revenueTarget) * 100)) : 0,
       wonDealTarget: targetDoc?.wonDealTarget || 0,
       wonDealActual: monthWonDeals.length,
+      wonDealAchievementPct: targetDoc?.wonDealTarget ? Math.min(100, Math.round((monthWonDeals.length / targetDoc.wonDealTarget) * 100)) : 0,
       proposalTarget: targetDoc?.proposalTarget || 0,
       proposalActual: openProposals + openQuotations,
+      proposalAchievementPct: targetDoc?.proposalTarget ? Math.min(100, Math.round(((openProposals + openQuotations) / targetDoc.proposalTarget) * 100)) : 0,
     };
 
     // 6. Clients and Projects counts
     const [totalClients, activeProjects, completedProjects] = await Promise.all([
-      Client.countDocuments(this.isPrivileged(user) ? {} : { $or: [{ owner: user.userId }, { sharedWith: user.userId }] }),
-      Project.countDocuments(this.isPrivileged(user) ? { status: { $in: ['Active', 'Planning'] } } : { status: { $in: ['Active', 'Planning'] }, $or: [{ owner: user.userId }, { sharedWith: user.userId }] }),
-      Project.countDocuments(this.isPrivileged(user) ? { status: 'Completed' } : { status: 'Completed', $or: [{ owner: user.userId }, { sharedWith: user.userId }] }),
+      Client.countDocuments(this.clientScope(user)),
+      Project.countDocuments(this.isBDManager(user) ? { status: { $in: ['Active', 'Planning'] }, isArchived: { $ne: true } } : { status: { $in: ['Active', 'Planning'] }, isArchived: { $ne: true }, $or: [{ owner: user.userId }, { sharedWith: user.userId }] }),
+      Project.countDocuments(this.isBDManager(user) ? { status: 'Completed', isArchived: { $ne: true } } : { status: 'Completed', isArchived: { $ne: true }, $or: [{ owner: user.userId }, { sharedWith: user.userId }] }),
     ]);
 
     // 7. Funnel breakdown: Counts and Stage Monetary Values
@@ -325,7 +418,7 @@ export class BDService {
     }
 
     // 13. Quotation Summary by Status
-    const quotationDocs = await Proposal.find({ documentType: 'Quotation' }).select('status total createdAt');
+    const quotationDocs = await Proposal.find({ ...propScope, isArchived: { $ne: true }, documentType: 'Quotation' }).select('status total createdAt');
     const quotationSummary = {
       Draft: 0,
       Sent: 0,
@@ -479,6 +572,25 @@ export class BDService {
       recentDeals: deals.slice(0, 6),
       recentHandovers: handovers.slice(0, 6),
       recentActivities,
+      monthlyTrend: (() => {
+        const months = [];
+        for (let i = 5; i >= 0; i -= 1) {
+          const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+          const mStart = new Date(d.getFullYear(), d.getMonth(), 1, 0, 0, 0);
+          const mEnd = new Date(d.getFullYear(), d.getMonth() + 1, 0, 23, 59, 59, 999);
+          const mLeads = allLeadsForValue.filter((l) => new Date(l.createdAt) >= mStart && new Date(l.createdAt) <= mEnd).length;
+          const mDeals = deals.filter((dl) => new Date(dl.createdAt) >= mStart && new Date(dl.createdAt) <= mEnd);
+          const mRev = mDeals.reduce((sum, dl) => sum + (Number(dl.finalValue) || 0), 0);
+          months.push({
+            label: d.toLocaleDateString('en-US', { month: 'short' }),
+            year: d.getFullYear(),
+            leads: mLeads,
+            wonDeals: mDeals.length,
+            revenue: mRev,
+          });
+        }
+        return months;
+      })(),
     };
   }
 
@@ -497,7 +609,13 @@ export class BDService {
     if (query.source && query.source !== 'all') {
       filter.source = query.source;
     }
-    if (query.owner && mongoose.Types.ObjectId.isValid(query.owner)) {
+    if (query.owner === 'unassigned') {
+      if (this.isBDManager(user)) {
+        filter.owner = null;
+      } else {
+        filter._id = null;
+      }
+    } else if (query.owner && mongoose.Types.ObjectId.isValid(query.owner)) {
       filter.owner = new mongoose.Types.ObjectId(query.owner);
     }
     if (query.service && query.service !== 'all') {
@@ -570,7 +688,12 @@ export class BDService {
       throw createValidationError('At least an email or phone number is required');
     }
 
-    const owner = (this.isBDManager(user) && data.owner) ? data.owner : user.userId;
+    const wantsUnassigned = data.owner === 'unassigned' || data.owner === null;
+    const owner = (this.isBDManager(user) && wantsUnassigned)
+      ? null
+      : (this.isBDManager(user) && data.owner)
+        ? data.owner
+        : user.userId;
 
     const count = await Lead.countDocuments();
     const leadCode = `LD-${1000 + count + 1}`;
@@ -617,8 +740,8 @@ export class BDService {
 
     await lead.save();
 
-    // Notify assignee if not the creator
-    if (String(owner) !== String(user.userId)) {
+    // Notify assignee if assigned to another employee
+    if (owner && String(owner) !== String(user.userId)) {
       await Notification.create({
         recipient: owner,
         title: 'New Lead Assigned',
@@ -634,7 +757,7 @@ export class BDService {
       user: user.userId,
       userName: `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.email,
       title: 'Lead Created',
-      notes: data.notes || 'Lead record initialized in CRM.',
+      notes: data.notes || (owner ? 'Lead record initialized in CRM.' : 'Lead initialized in Unassigned Admin Queue.'),
     });
 
     // Auto-create Follow-up activity if scheduled
@@ -644,7 +767,7 @@ export class BDService {
         await Activity.create({
           type: 'Follow-up',
           lead: lead._id,
-          user: owner,
+          user: owner || user.userId,
           userName: `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.email,
           title: `Follow-up: ${lead.company || lead.name}`,
           notes: data.followUpNotes || data.notes || 'Initial follow-up scheduled',
@@ -672,12 +795,18 @@ export class BDService {
       .populate('assignmentHistory.assignedTo', 'firstName lastName email');
 
     if (!lead) throw createNotFoundError('Lead not found');
+    if (!this.canAccessOwnedDoc(lead, user)) {
+      throw createForbiddenError('Access denied: you can only view leads assigned to or created by you');
+    }
 
-    const [activities, proposals, followUps, meetings] = await Promise.all([
+    const [activities, proposals, followUps, meetings, tasks] = await Promise.all([
       Activity.find({ lead: id }).sort({ createdAt: -1 }),
       Proposal.find({ lead: id }).sort({ createdAt: -1 }),
       Activity.find({ lead: id, isFollowUp: true }).sort({ followUpDate: 1 }),
       CalendarEvent.find({ lead: id }).sort({ startAt: -1 }),
+      Task.find({ leadId: id, isArchived: { $ne: true } })
+        .populate('assignedTo', 'firstName lastName email department')
+        .sort({ createdAt: -1 }),
     ]);
 
     return {
@@ -686,6 +815,8 @@ export class BDService {
       proposals,
       followUps,
       meetings,
+      tasks,
+      attachments: lead.attachments || [],
     };
   }
 
@@ -693,6 +824,9 @@ export class BDService {
     if (!mongoose.Types.ObjectId.isValid(id)) throw createValidationError('Invalid lead ID');
     const lead = await Lead.findById(id);
     if (!lead) throw createNotFoundError('Lead not found');
+    if (!this.canAccessOwnedDoc(lead, user)) {
+      throw createForbiddenError('Access denied: you do not have permission to edit this lead');
+    }
 
     const changes = [];
     if (data.status && data.status !== lead.status) {
@@ -758,23 +892,58 @@ export class BDService {
   }
 
   // ─────────────────────────────────────────────────────────────
-  // 3. LEAD ASSIGNMENT & REASSIGNMENT
-  static async assignLead(id, { assigneeId, assignedTo, reason }, user) {
-    const targetId = assigneeId || assignedTo;
+  // 3. LEAD ASSIGNMENT, REASSIGNMENT & UNASSIGNMENT
+  static async assignLead(id, { assigneeId, assignedTo, unassign, reason }, user) {
+    this.assertBDManager(user, 'Only Business Development Head/Manager or Admin can assign or unassign leads');
     if (!mongoose.Types.ObjectId.isValid(id)) throw createValidationError('Invalid lead ID');
-    if (!targetId || !mongoose.Types.ObjectId.isValid(targetId)) throw createValidationError('Invalid assignee ID');
 
-    const [lead, targetUser] = await Promise.all([
-      Lead.findById(id).populate('owner', 'firstName lastName email'),
-      User.findById(targetId),
-    ]);
+    const rawTarget = assignedTo !== undefined ? assignedTo : assigneeId;
+    const isUnassign = Boolean(unassign) || rawTarget === null || rawTarget === '' || rawTarget === 'unassigned';
 
+    const lead = await Lead.findById(id).populate('owner', 'firstName lastName email');
     if (!lead) throw createNotFoundError('Lead not found');
-    if (!targetUser) throw createNotFoundError('Target employee not found');
 
     const previousOwnerName = lead.owner ? `${lead.owner.firstName || ''} ${lead.owner.lastName || ''}`.trim() || lead.owner.email : 'Unassigned';
-    const targetUserName = `${targetUser.firstName || ''} ${targetUser.lastName || ''}`.trim() || targetUser.email;
     const currentUserName = `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.email;
+
+    if (isUnassign) {
+      lead.assignmentHistory.push({
+        assignedBy: user.userId,
+        assignedByName: currentUserName,
+        assignedTo: null,
+        assignedToName: 'Unassigned (Admin Queue)',
+        assignedAt: new Date(),
+        reason: reason || 'Moved to Unassigned Admin Queue',
+      });
+      lead.owner = null;
+      lead.history.push({
+        action: 'Lead Unassigned',
+        performedBy: user.userId,
+        performedByName: currentUserName,
+        details: `Unassigned from ${previousOwnerName} and moved to Admin Queue. Reason: ${reason || 'N/A'}`,
+        timestamp: new Date(),
+      });
+      await lead.save();
+
+      await Activity.create({
+        type: 'Assignment',
+        lead: lead._id,
+        user: user.userId,
+        userName: currentUserName,
+        title: 'Lead Unassigned',
+        notes: `Moved to Unassigned Admin Queue from ${previousOwnerName}. Reason: ${reason || 'No reason provided'}`,
+      });
+
+      return Lead.findById(id).populate('owner', 'firstName lastName email department');
+    }
+
+    const targetId = rawTarget;
+    if (!targetId || !mongoose.Types.ObjectId.isValid(targetId)) throw createValidationError('Invalid assignee ID');
+
+    const targetUser = await User.findById(targetId);
+    if (!targetUser) throw createNotFoundError('Target employee not found');
+
+    const targetUserName = `${targetUser.firstName || ''} ${targetUser.lastName || ''}`.trim() || targetUser.email;
 
     lead.assignmentHistory.push({
       assignedBy: user.userId,
@@ -817,6 +986,283 @@ export class BDService {
     return Lead.findById(id).populate('owner', 'firstName lastName email department');
   }
 
+  static async checkLeadDuplicate({ email = '', phone = '', company = '', excludeId = '' } = {}, user) {
+    const or = [];
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    if (cleanEmail && !cleanEmail.endsWith('@placeholder.local')) {
+      or.push({ email: cleanEmail });
+    }
+    const cleanDigits = String(phone || '').replace(/\D/g, '');
+    if (cleanDigits.length >= 6) {
+      const tail = cleanDigits.slice(-10);
+      const escaped = tail.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      or.push({ phone: { $regex: `${escaped}$`, $options: 'i' } });
+    }
+    const cleanCompany = String(company || '').trim();
+    if (cleanCompany.length >= 3) {
+      const escapedCo = cleanCompany.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      or.push({ company: { $regex: `^${escapedCo}$`, $options: 'i' } });
+    }
+
+    if (or.length === 0) return { hasDuplicate: false, matches: [] };
+
+    const filter = { $or: or };
+    if (excludeId && mongoose.Types.ObjectId.isValid(excludeId)) {
+      filter._id = { $ne: new mongoose.Types.ObjectId(excludeId) };
+    }
+
+    const rawMatches = await Lead.find(filter)
+      .select('leadCode name company email phone status owner createdAt')
+      .populate('owner', 'firstName lastName email')
+      .limit(10)
+      .lean();
+
+    const isMgr = this.isBDManager(user);
+    const matches = rawMatches.map((m) => {
+      const ownerName = m.owner ? `${m.owner.firstName || ''} ${m.owner.lastName || ''}`.trim() || m.owner.email : 'Unassigned';
+      const sameEmail = Boolean(cleanEmail && String(m.email || '').toLowerCase() === cleanEmail);
+      const samePhone = Boolean(cleanDigits.length >= 6 && String(m.phone || '').replace(/\D/g, '').endsWith(cleanDigits.slice(-10)));
+      const sameCompany = Boolean(cleanCompany && String(m.company || '').trim().toLowerCase() === cleanCompany.toLowerCase());
+      return {
+        _id: m._id,
+        leadCode: m.leadCode,
+        company: isMgr || this.canAccessOwnedDoc(m, user) ? m.company : undefined,
+        name: isMgr || this.canAccessOwnedDoc(m, user) ? m.name : undefined,
+        status: m.status,
+        ownerName,
+        matchedOn: [
+          sameEmail ? 'email' : null,
+          samePhone ? 'phone' : null,
+          sameCompany ? 'company' : null,
+        ].filter(Boolean),
+      };
+    });
+
+    return { hasDuplicate: matches.length > 0, matches };
+  }
+
+  static async bulkUpdateLeads({ ids = [], action, status, priority, assigneeId, unassign, reason } = {}, user) {
+    if (!Array.isArray(ids) || ids.length === 0) {
+      throw createValidationError('Select at least one lead for bulk operation');
+    }
+    const validIds = ids.filter((id) => mongoose.Types.ObjectId.isValid(id));
+    if (validIds.length === 0) throw createValidationError('No valid lead IDs provided');
+
+    if (['assign', 'unassign'].includes(action)) {
+      this.assertBDManager(user, 'Only Business Development Head/Manager or Admin can perform bulk assignment');
+    }
+
+    const updated = [];
+    const failed = [];
+
+    for (const id of validIds) {
+      try {
+        if (action === 'assign' || action === 'unassign') {
+          const resLead = await this.assignLead(
+            id,
+            {
+              assigneeId: action === 'unassign' ? null : assigneeId,
+              unassign: action === 'unassign' || Boolean(unassign),
+              reason: reason || (action === 'unassign' ? 'Bulk unassigned to Admin Queue' : 'Bulk assignment'),
+            },
+            user
+          );
+          updated.push(resLead._id);
+        } else if (action === 'delete') {
+          await this.deleteLead(id, user);
+          updated.push(id);
+        } else if (action === 'stage' && status) {
+          await this.updateLead(id, { status }, user);
+          updated.push(id);
+        } else if (action === 'priority' && priority) {
+          await this.updateLead(id, { priority }, user);
+          updated.push(id);
+        } else {
+          throw createValidationError('Unsupported bulk operation');
+        }
+      } catch (err) {
+        failed.push({ id, message: err.message });
+      }
+    }
+
+    return { updatedCount: updated.length, failedCount: failed.length, failed };
+  }
+
+  static async listLeadTasks(leadId, user) {
+    if (!mongoose.Types.ObjectId.isValid(leadId)) throw createValidationError('Invalid lead ID');
+    const lead = await Lead.findById(leadId).select('owner sharedWith createdBy company name');
+    if (!lead) throw createNotFoundError('Lead not found');
+    if (!this.canAccessOwnedDoc(lead, user)) {
+      throw createForbiddenError('Access denied: you do not have permission to view tasks for this lead');
+    }
+    return Task.find({ leadId, isArchived: { $ne: true } })
+      .populate('assignedTo', 'firstName lastName email department')
+      .sort({ createdAt: -1 });
+  }
+
+  static async createLeadTask(leadId, data = {}, user) {
+    if (!mongoose.Types.ObjectId.isValid(leadId)) throw createValidationError('Invalid lead ID');
+    const lead = await Lead.findById(leadId);
+    if (!lead) throw createNotFoundError('Lead not found');
+    if (!this.canAccessOwnedDoc(lead, user)) {
+      throw createForbiddenError('Access denied: you do not have permission to create tasks for this lead');
+    }
+    if (!String(data.title || '').trim()) {
+      throw createValidationError('Task title is required');
+    }
+
+    const userName = `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.email;
+    const assigneeId = data.assignedTo && mongoose.Types.ObjectId.isValid(data.assignedTo)
+      ? data.assignedTo
+      : (lead.owner || user.userId);
+    let assigneeName = '';
+    if (assigneeId) {
+      const emp = await User.findById(assigneeId).select('firstName lastName email').lean();
+      if (emp) assigneeName = `${emp.firstName || ''} ${emp.lastName || ''}`.trim() || emp.email;
+    }
+
+    const count = await Task.countDocuments();
+    const task = await Task.create({
+      taskId: `TSK-${1000 + count + 1}`,
+      title: String(data.title).trim(),
+      description: data.description || '',
+      category: 'Lead Management',
+      type: 'Lead Task',
+      priority: ['Low', 'Medium', 'High', 'Critical', 'Urgent'].includes(data.priority) ? data.priority : 'Medium',
+      status: 'To Do',
+      dueDate: data.dueDate ? new Date(data.dueDate) : null,
+      assignedTo: assigneeId ? [assigneeId] : [],
+      assignedToName: assigneeName,
+      assignedBy: user.userId,
+      assignedByName: userName,
+      department: 'Business Development',
+      leadId: lead._id,
+      leadName: lead.company || lead.name || lead.leadCode,
+      createdBy: user.userId,
+    });
+
+    lead.history.push({
+      action: 'Task Created',
+      performedBy: user.userId,
+      performedByName: userName,
+      details: `Task "${task.title}" created${assigneeName ? ` for ${assigneeName}` : ''}`,
+      timestamp: new Date(),
+    });
+    await lead.save();
+
+    return Task.findById(task._id).populate('assignedTo', 'firstName lastName email department');
+  }
+
+  static async updateLeadTaskStatus(leadId, taskId, status, user) {
+    if (!mongoose.Types.ObjectId.isValid(leadId) || !mongoose.Types.ObjectId.isValid(taskId)) {
+      throw createValidationError('Invalid ID provided');
+    }
+    const [lead, task] = await Promise.all([Lead.findById(leadId), Task.findOne({ _id: taskId, leadId })]);
+    if (!lead || !task) throw createNotFoundError(!lead ? 'Lead not found' : 'Lead task not found');
+    if (!this.canAccessOwnedDoc(lead, user)) {
+      throw createForbiddenError('Access denied: you do not have permission to update tasks for this lead');
+    }
+    if (!['To Do', 'Pending', 'In Progress', 'In Review', 'Completed', 'Blocked', 'Cancelled'].includes(status)) {
+      throw createValidationError('Invalid task status');
+    }
+    task.status = status;
+    task.progress = status === 'Completed' ? 100 : (status === 'In Progress' ? 50 : 0);
+    await task.save();
+
+    const userName = `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.email;
+    lead.history.push({
+      action: 'Task Updated',
+      performedBy: user.userId,
+      performedByName: userName,
+      details: `Task "${task.title}" marked as ${status}`,
+      timestamp: new Date(),
+    });
+    await lead.save();
+
+    return Task.findById(task._id).populate('assignedTo', 'firstName lastName email department');
+  }
+
+  static async addLeadAttachment(leadId, file, body = {}, user) {
+    if (!mongoose.Types.ObjectId.isValid(leadId)) throw createValidationError('Invalid lead ID');
+    if (!file) throw createValidationError('Please select a file to upload');
+    const lead = await Lead.findById(leadId);
+    if (!lead) throw createNotFoundError('Lead not found');
+    if (!this.canAccessOwnedDoc(lead, user)) {
+      throw createForbiddenError('Access denied: you do not have permission to upload documents to this lead');
+    }
+
+    const userName = `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.email;
+    lead.attachments.push({
+      name: body.name || file.originalname,
+      storedName: file.filename,
+      mimeType: file.mimetype || 'application/octet-stream',
+      size: file.size || 0,
+      category: body.category || 'Lead Document',
+      uploadedBy: user.userId,
+      uploadedByName: userName,
+      uploadedAt: new Date(),
+    });
+
+    lead.history.push({
+      action: 'Document Attached',
+      performedBy: user.userId,
+      performedByName: userName,
+      details: `Uploaded "${body.name || file.originalname}" (${body.category || 'Lead Document'})`,
+      timestamp: new Date(),
+    });
+
+    await lead.save();
+    return lead.attachments;
+  }
+
+  static async getLeadAttachment(leadId, attachmentId, user) {
+    if (!mongoose.Types.ObjectId.isValid(leadId) || !mongoose.Types.ObjectId.isValid(attachmentId)) {
+      throw createValidationError('Invalid lead or attachment ID');
+    }
+    const lead = await Lead.findById(leadId);
+    if (!lead) throw createNotFoundError('Lead not found');
+    if (!this.canAccessOwnedDoc(lead, user)) {
+      throw createForbiddenError('Access denied');
+    }
+    const att = lead.attachments.id(attachmentId);
+    if (!att) throw createNotFoundError('Attachment not found');
+    const safeName = path.basename(att.storedName || '');
+    const filePath = path.resolve('uploads/documents/leads', safeName);
+    if (!fs.existsSync(filePath)) throw createNotFoundError('Attachment file missing on server storage');
+    return { att, filePath };
+  }
+
+  static async deleteLeadAttachment(leadId, attachmentId, user) {
+    if (!mongoose.Types.ObjectId.isValid(leadId) || !mongoose.Types.ObjectId.isValid(attachmentId)) {
+      throw createValidationError('Invalid lead or attachment ID');
+    }
+    const lead = await Lead.findById(leadId);
+    if (!lead) throw createNotFoundError('Lead not found');
+    if (!this.canAccessOwnedDoc(lead, user)) {
+      throw createForbiddenError('Access denied');
+    }
+    const att = lead.attachments.id(attachmentId);
+    if (!att) throw createNotFoundError('Attachment not found');
+    const fileName = att.name;
+    const safeName = path.basename(att.storedName || '');
+    const filePath = path.resolve('uploads/documents/leads', safeName);
+    if (fs.existsSync(filePath)) {
+      try { fs.unlinkSync(filePath); } catch { }
+    }
+    att.deleteOne();
+
+    const userName = `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.email;
+    lead.history.push({
+      action: 'Document Removed',
+      performedBy: user.userId,
+      performedByName: userName,
+      details: `Removed attachment "${fileName}"`,
+      timestamp: new Date(),
+    });
+    await lead.save();
+    return lead.attachments;
+  }
+
   // ─────────────────────────────────────────────────────────────
   // 4. LEAD QUALIFICATION
   // ─────────────────────────────────────────────────────────────
@@ -824,6 +1270,9 @@ export class BDService {
     if (!mongoose.Types.ObjectId.isValid(id)) throw createValidationError('Invalid lead ID');
     const lead = await Lead.findById(id);
     if (!lead) throw createNotFoundError('Lead not found');
+    if (!this.canAccessOwnedDoc(lead, user)) {
+      throw createForbiddenError('Access denied: you do not have permission to qualify this lead');
+    }
 
     const isQualified = data.isQualified === true || data.isQualified === 'true' || String(data.outcome || '').toUpperCase() === 'QUALIFIED' || String(data.status || '').toLowerCase() === 'qualified';
     const userName = `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.email;
@@ -1024,7 +1473,7 @@ export class BDService {
 
   static async listActivities(query, user) {
     const scope = {};
-    if (user && !this.isBDManager(user) && !this.isBDStaff(user)) {
+    if (user && !this.isBDManager(user)) {
       const uId = user.userId || user._id;
       if (uId && mongoose.Types.ObjectId.isValid(uId)) {
         scope.user = new mongoose.Types.ObjectId(uId);
@@ -1262,8 +1711,9 @@ export class BDService {
       .populate('nextFollowUpId');
 
     if (!activity) throw createNotFoundError('Activity record not found');
-
-    let relatedMeeting = null;
+    if (!this.canAccessOwnedDoc(activity, user, ['secondaryAssignee'])) {
+      throw createForbiddenError('Access denied: you can only view your own activity records');
+    }
     let relatedTask = null;
     const clientId = activity.client?._id || activity.client;
 
@@ -1298,8 +1748,9 @@ export class BDService {
     if (!mongoose.Types.ObjectId.isValid(id)) throw createValidationError('Invalid activity ID');
     const activity = await Activity.findById(id);
     if (!activity) throw createNotFoundError('Activity record not found');
-
-    const userName = `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.email;
+    if (!this.canAccessOwnedDoc(activity, user, ['secondaryAssignee'])) {
+      throw createForbiddenError('Access denied: you do not have permission to edit this activity');
+    }
 
     const updatable = [
       'title', 'notes', 'type', 'outcome', 'nextAction',
@@ -1363,6 +1814,9 @@ export class BDService {
 
     const permanent = typeof userOrPermanent === 'boolean' ? userOrPermanent : Boolean(permanentFlag);
     const user = typeof userOrPermanent === 'object' ? userOrPermanent : {};
+    if (!this.canAccessOwnedDoc(activity, user, ['secondaryAssignee'])) {
+      throw createForbiddenError('Access denied: you do not have permission to delete this activity');
+    }
 
     if (permanent) {
       await Activity.findByIdAndDelete(id);
@@ -1619,6 +2073,9 @@ export class BDService {
       .populate('actionItems.owner', 'firstName lastName email');
 
     if (!meeting || meeting.isArchived) throw createNotFoundError('Meeting not found');
+    if (!this.canAccessOwnedDoc(meeting, user)) {
+      throw createForbiddenError('Access denied: you do not have permission to view this meeting');
+    }
     return meeting;
   }
 
@@ -1781,6 +2238,9 @@ export class BDService {
     if (!mongoose.Types.ObjectId.isValid(id)) throw createValidationError('Invalid meeting ID');
     const meeting = await CalendarEvent.findById(id);
     if (!meeting || meeting.isArchived) throw createNotFoundError('Meeting not found');
+    if (!this.canAccessOwnedDoc(meeting, user)) {
+      throw createForbiddenError('Access denied: you do not have permission to edit this meeting');
+    }
 
     const userName = `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.email;
 
@@ -1797,6 +2257,17 @@ export class BDService {
     if (data.relatedEntityType !== undefined) meeting.relatedEntityType = data.relatedEntityType;
     if (data.reminderMinutes !== undefined) meeting.reminderMinutes = Number(data.reminderMinutes);
     if (data.notes !== undefined) meeting.notes = data.notes;
+    if (data.status !== undefined) meeting.status = data.status;
+    if (data.outcome !== undefined) meeting.outcome = data.outcome;
+    if (data.nextAction !== undefined) meeting.nextAction = data.nextAction;
+    if (data.startAt) {
+      const s = new Date(data.startAt);
+      if (!isNaN(s.getTime())) meeting.startAt = s;
+    }
+    if (data.endAt) {
+      const e = new Date(data.endAt);
+      if (!isNaN(e.getTime())) meeting.endAt = e;
+    }
 
     if (data.lead && mongoose.Types.ObjectId.isValid(data.lead)) meeting.lead = data.lead;
     if (data.client && mongoose.Types.ObjectId.isValid(data.client)) meeting.client = data.client;
@@ -2167,9 +2638,8 @@ export class BDService {
     if (!meeting) throw createNotFoundError('Meeting not found');
 
     const userId = user.userId || user._id;
-    // Only creator or privileged users can delete
     const isOwner = String(meeting.createdBy) === String(userId);
-    if (!isOwner && !this.isPrivileged(user)) {
+    if (!isOwner && !this.isBDManager(user)) {
       throw createForbiddenError('You do not have permission to delete this meeting');
     }
 
@@ -2249,7 +2719,7 @@ export class BDService {
       { $set: { status: 'Expired' } }
     );
 
-    const baseMatch = { isArchived: { $ne: true } };
+    const baseMatch = { ...this.proposalScope(user), isArchived: { $ne: true } };
 
     const [
       totalDocuments,
@@ -2493,7 +2963,7 @@ export class BDService {
       { $set: { status: 'Expired' } }
     );
 
-    const scope = {};
+    const scope = { ...this.proposalScope(user) };
 
     if (query.isArchived === 'true' || query.tab === 'archived') {
       scope.$or = [{ isArchived: true }, { status: 'Cancelled' }];
@@ -2610,6 +3080,9 @@ export class BDService {
       .populate('createdBy', 'firstName lastName email');
 
     if (!prop) throw createNotFoundError('Commercial document not found');
+    if (!this.canAccessOwnedDoc(prop, user, ['createdBy'])) {
+      throw createForbiddenError('Access denied: you do not have permission to view this commercial document');
+    }
 
     const childDocuments = await Proposal.find({ parentProposal: prop._id, isArchived: { $ne: true } })
       .select('proposalNumber title total version status documentType createdAt');
@@ -2623,6 +3096,9 @@ export class BDService {
     if (!mongoose.Types.ObjectId.isValid(id)) throw createValidationError('Invalid document ID');
     const prop = await Proposal.findById(id);
     if (!prop) throw createNotFoundError('Commercial document not found');
+    if (!this.canAccessOwnedDoc(prop, user, ['createdBy'])) {
+      throw createForbiddenError('Access denied: you do not have permission to edit this commercial document');
+    }
 
     const userId = user.userId || user._id;
     const userName = `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.name || user.email || 'User';
@@ -2704,6 +3180,9 @@ export class BDService {
     if (!mongoose.Types.ObjectId.isValid(id)) throw createValidationError('Invalid document ID');
     const prop = await Proposal.findById(id);
     if (!prop) throw createNotFoundError('Commercial document not found');
+    if (!this.canAccessOwnedDoc(prop, user, ['createdBy'])) {
+      throw createForbiddenError('Access denied: you do not have permission to revise this commercial document');
+    }
 
     const userId = user.userId || user._id;
     const userName = `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.name || user.email || 'User';
@@ -2788,6 +3267,9 @@ export class BDService {
     if (!mongoose.Types.ObjectId.isValid(id)) throw createValidationError('Invalid document ID');
     const prop = await Proposal.findById(id);
     if (!prop) throw createNotFoundError('Commercial document not found');
+    if (!this.canAccessOwnedDoc(prop, user, ['createdBy'])) {
+      throw createForbiddenError('Access denied: you do not have permission to update this document status');
+    }
 
     const userId = user.userId || user._id;
     const userName = `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.name || user.email || 'User';
@@ -2856,6 +3338,9 @@ export class BDService {
     if (!mongoose.Types.ObjectId.isValid(id)) throw createValidationError('Invalid document ID');
     const prop = await Proposal.findById(id);
     if (!prop) throw createNotFoundError('Commercial document not found');
+    if (!this.canAccessOwnedDoc(prop, user, ['createdBy'])) {
+      throw createForbiddenError('Access denied: you do not have permission to record client response on this document');
+    }
 
     const userId = user.userId || user._id;
     const userName = `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.name || user.email || 'User';
@@ -2988,7 +3473,7 @@ export class BDService {
 
     const userId = user.userId || user._id;
     const isOwner = String(prop.createdBy) === String(userId);
-    if (!isOwner && !this.isPrivileged(user)) {
+    if (!isOwner && !this.isBDManager(user)) {
       throw createForbiddenError('You do not have permission to delete this commercial document');
     }
 
@@ -3013,130 +3498,112 @@ export class BDService {
 
   static async convertProposalToInvoice(id, user) {
     if (!mongoose.Types.ObjectId.isValid(id)) throw createValidationError('Invalid document ID');
-    const prop = await Proposal.findById(id);
+    const prop = await Proposal.findById(id)
+      .populate('client', 'name company email phone gstin address')
+      .populate('deal', 'dealId finalValue project');
     if (!prop) throw createNotFoundError('Commercial document not found');
-
-    if (prop.convertedInvoice) {
-      throw createValidationError(`Document ${prop.proposalNumber} has already been converted to an invoice`);
-    }
-    if (['Rejected', 'Declined', 'Cancelled'].includes(prop.status)) {
-      throw createValidationError(`Cannot convert a '${prop.status}' commercial document to invoice`);
+    if (!this.canAccessOwnedDoc(prop, user, ['createdBy'])) {
+      throw createForbiddenError('Access denied: you do not have permission to convert this document to an invoice');
     }
 
     const userId = user.userId || user._id;
     const userName = `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.name || user.email || 'User';
 
-    let invCount = await Invoice.countDocuments();
-    const currentYear = new Date().getFullYear();
-    let invoiceNumber = `INV-${currentYear}-${String(invCount + 1).padStart(4, '0')}`;
-    let invExists = await Invoice.findOne({ invoiceNumber });
-    let offset = 1;
-    while (invExists) {
-      invoiceNumber = `INV-${currentYear}-${String(invCount + 1 + offset).padStart(4, '0')}`;
-      invExists = await Invoice.findOne({ invoiceNumber });
-      offset++;
+    // Create a linked Finance Invoice in MongoDB Atlas if not already converted
+    let invoiceDoc = null;
+    if (prop.convertedInvoice) {
+      invoiceDoc = await Invoice.findById(prop.convertedInvoice);
     }
 
-    const itemsList = Array.isArray(prop.items) && prop.items.length > 0
-      ? prop.items.map((it) => ({
-          name: it.name || '',
-          description: it.description || it.name || 'Commercial Line Item',
-          qty: Number(it.qty) || 1,
-          unit: it.unit || 'Unit',
-          rate: Number(it.rate) || 0,
-          discount: Number(it.discount) || 0,
-          taxRate: Number(it.taxRate) ?? 18,
-          taxAmount: Number(it.taxAmount) || 0,
-          amount: Number(it.amount) || 0,
-        }))
-      : [
-          {
-            name: prop.title || 'Commercial Package',
-            description: prop.commercialTerms?.scopeOfWork || 'Commercial Deliverables',
-            qty: 1,
-            unit: 'Package',
-            rate: Number(prop.subtotal) || Number(prop.total) || 0,
-            discount: Number(prop.discount) || 0,
-            taxRate: 18,
-            taxAmount: Number(prop.tax) || 0,
-            amount: Number(prop.total) || 0,
-          },
-        ];
+    if (!invoiceDoc) {
+      const clientDoc = prop.client;
+      const invoiceNumber = await this.generateUniqueInvoiceNumber();
 
-    const totalQty = Math.max(1, itemsList.reduce((s, it) => s + (Number(it.qty) || 1), 0));
-    const isInterState = prop.taxType === 'INTER_STATE' || (Number(prop.igst) || 0) > 0;
-    const totalTax = Number(prop.tax) || 0;
-    const totalAmt = Number(prop.total) || Number(prop.subtotal) || 0;
+      const subtotal = Number(prop.taxableAmount || prop.subtotal || prop.total || 0);
+      const isInterState = prop.taxType === 'INTER_STATE';
+      const cgst = isInterState ? 0 : Number(prop.cgst || 0);
+      const sgst = isInterState ? 0 : Number(prop.sgst || 0);
+      const igst = isInterState ? Number(prop.igst || prop.tax || 0) : 0;
+      const totalTax = Number(prop.tax || (cgst + sgst + igst));
+      const discount = Number(prop.discount || 0);
+      const total = Number(prop.total || Math.max(0, subtotal + totalTax - discount));
 
-    const newInvoice = await Invoice.create({
-      user: userId,
-      invoiceNumber,
-      client: prop.client || null,
-      clientName: prop.clientName,
-      address: prop.clientAddress || '',
-      gstin: prop.clientGstin || '',
-      mobileNo: prop.clientPhone || '',
-      email: prop.clientEmail || '',
-      project: prop.project || null,
-      proposal: prop._id,
-      issueDate: new Date(),
-      dueDate: prop.validUntil || new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
-      amount: Number(prop.taxableAmount) || Number(prop.subtotal) || totalAmt,
-      subtotal: Number(prop.subtotal) || totalAmt,
-      discount: Number(prop.discount) || 0,
-      taxType: isInterState ? 'IGST' : 'GST',
-      cgst: isInterState ? 0 : (Number(prop.cgst) || Math.round((totalTax / 2) * 100) / 100),
-      sgst: isInterState ? 0 : (Number(prop.sgst) || Math.round((totalTax / 2) * 100) / 100),
-      igst: isInterState ? (Number(prop.igst) || totalTax) : (Number(prop.igst) || 0),
-      totalTax,
-      total: totalAmt,
-      balance: totalAmt,
-      qty: totalQty,
-      items: itemsList,
-      status: 'Sent',
-      paymentTerms: prop.commercialTerms?.paymentTerms || 'Net 30',
-      paymentInstructions: prop.commercialTerms?.paymentMilestones ? `Milestones: ${prop.commercialTerms.paymentMilestones}` : '',
-      clientNotes: prop.commercialTerms?.clientNotes || '',
-      internalNotes: '',
-      description: prop.title ? `${prop.title} (${prop.documentType || 'Proposal'} ${prop.proposalNumber})` : `Generated from ${prop.documentType || 'Proposal'} ${prop.proposalNumber}`,
-    });
+      const mappedItems = (prop.items || []).map((it) => ({
+        name: it.name || it.description || 'Service Item',
+        description: it.description || it.name || '',
+        qty: Math.max(0, Number(it.qty) || 1),
+        unit: it.unit || 'Unit',
+        rate: Math.max(0, Number(it.rate) || 0),
+        discount: Math.max(0, Number(it.discount) || 0),
+        taxRate: Math.max(0, Number(it.taxRate) ?? 18),
+        taxAmount: Math.max(0, Number(it.taxAmount) || 0),
+        amount: Math.max(0, Number(it.amount) || 0),
+      }));
+
+      invoiceDoc = await Invoice.create({
+        user: userId,
+        invoiceNumber,
+        clientName: prop.clientCompany || prop.clientName || clientDoc?.company || clientDoc?.name || 'Client',
+        client: prop.client?._id || prop.client || null,
+        project: prop.project || prop.deal?.project || null,
+        proposal: prop._id,
+        mobileNo: prop.clientPhone || clientDoc?.phone || '',
+        email: prop.clientEmail || clientDoc?.email || '',
+        gstin: prop.clientGstin || clientDoc?.gstin || '',
+        address: prop.clientAddress || clientDoc?.address || '',
+        issueDate: new Date(),
+        dueDate: prop.validUntil && new Date(prop.validUntil) > new Date()
+          ? new Date(prop.validUntil)
+          : new Date(Date.now() + 15 * 24 * 60 * 60 * 1000),
+        amount: subtotal,
+        subtotal,
+        discount,
+        taxType: isInterState ? 'IGST' : 'GST',
+        cgst,
+        sgst,
+        igst,
+        totalTax,
+        total,
+        currency: prop.currency || 'INR',
+        status: 'Draft',
+        paymentTerms: prop.commercialTerms?.paymentTerms || 'Net 15',
+        description: `Generated from ${prop.documentType} ${prop.proposalNumber}: ${prop.title}`,
+        items: mappedItems,
+      });
+
+      prop.convertedInvoice = invoiceDoc._id;
+
+      // Link invoice back to Deal if connected
+      if (prop.deal?._id || prop.deal) {
+        const dealId = prop.deal?._id || prop.deal;
+        await Deal.findByIdAndUpdate(dealId, { $set: { invoice: invoiceDoc._id } });
+      }
+    }
 
     prop.status = 'Converted to Invoice';
-    prop.convertedInvoice = newInvoice._id;
     prop.history.push({
       action: 'Converted to Invoice',
       performedBy: userId,
       performedByName: userName,
-      details: `Converted to invoice ${invoiceNumber} (₹${totalAmt}) by ${userName}`,
+      details: `Linked to Finance Invoice ${invoiceDoc.invoiceNumber} by ${userName}`,
       timestamp: new Date(),
     });
     await prop.save();
 
-    await Promise.all([
-      Activity.create({
-        type: 'Proposal',
-        lead: prop.lead,
-        client: prop.client,
-        user: userId,
-        userName,
-        title: `${prop.documentType} ${prop.proposalNumber} Converted to Invoice ${invoiceNumber}`,
-        notes: `Created invoice ${invoiceNumber}. Total: ₹${totalAmt}`,
-        outcome: 'Converted',
-      }),
-      FinanceAudit.create({
-        action: 'Proposal Converted to Invoice',
-        entityType: 'Invoice',
-        entityId: newInvoice._id,
-        reference: invoiceNumber,
-        performedBy: userId,
-        performedByName: userName,
-        amount: totalAmt,
-        reason: `Converted from ${prop.documentType || 'Proposal'} ${prop.proposalNumber} via BD workspace`,
-      }).catch(() => null),
-    ]);
+    // Log Activity
+    await Activity.create({
+      type: 'Proposal',
+      lead: prop.lead,
+      client: prop.client?._id || prop.client || null,
+      deal: prop.deal?._id || prop.deal || null,
+      user: userId,
+      userName,
+      title: `${prop.documentType} ${prop.proposalNumber} Converted to Invoice (${invoiceDoc.invoiceNumber})`,
+      notes: `Finance Invoice ${invoiceDoc.invoiceNumber} created. Total: ₹${invoiceDoc.total}`,
+      outcome: 'Converted',
+    });
 
-    const details = await this.getProposalDetails(prop._id, user);
-    return { ...details, invoice: newInvoice };
+    return this.getProposalDetails(prop._id, user);
   }
 
   // ─────────────────────────────────────────────────────────────
@@ -3146,6 +3613,9 @@ export class BDService {
     if (!mongoose.Types.ObjectId.isValid(id)) throw createValidationError('Invalid lead ID');
     const lead = await Lead.findById(id);
     if (!lead) throw createNotFoundError('Lead not found');
+    if (!this.canAccessOwnedDoc(lead, user)) {
+      throw createForbiddenError('Access denied: you do not have permission to update negotiation on this lead');
+    }
 
     const userName = `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.email;
     const requestedDiscount = Number(data.discount) || 0;
@@ -3197,6 +3667,9 @@ export class BDService {
     if (!mongoose.Types.ObjectId.isValid(id)) throw createValidationError('Invalid lead ID');
     const lead = await Lead.findById(id);
     if (!lead) throw createNotFoundError('Lead not found');
+    if (!this.canAccessOwnedDoc(lead, user)) {
+      throw createForbiddenError('Access denied: you do not have permission to close this lead');
+    }
 
     const finalValue = Number(wonData.finalValue) || Number(wonData.finalDealValue) || Number(wonData.dealValue) || lead.dealValue || lead.estimatedValue || 0;
     if (finalValue <= 0) throw createValidationError('Final deal value must be greater than 0');
@@ -3349,6 +3822,9 @@ export class BDService {
 
     const lead = await Lead.findById(id);
     if (!lead) throw createNotFoundError('Lead not found');
+    if (!this.canAccessOwnedDoc(lead, user)) {
+      throw createForbiddenError('Access denied: you do not have permission to close this lead');
+    }
 
     const userName = `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.email;
 
@@ -3382,22 +3858,40 @@ export class BDService {
   // ─────────────────────────────────────────────────────────────
   // 9. COMMERCIAL HANDOVER TO PROJECT MANAGEMENT & FINANCE
   // ─────────────────────────────────────────────────────────────
+  static handoverScope(user) {
+    if (this.isBDManager(user)) return { isArchived: { $ne: true } };
+    const uid = this.userObjectId(user);
+    if (!uid) return { _id: null };
+    return {
+      isArchived: { $ne: true },
+      $or: [{ bdOwner: uid }, { projectManager: uid }, { financeOwner: uid }],
+    };
+  }
 
   static async getHandoverMetrics(query = {}, user) {
-    const scope = this.isBDManager(user)
-      ? { isArchived: { $ne: true } }
-      : { bdOwner: new mongoose.Types.ObjectId(user.userId), isArchived: { $ne: true } };
-
-    const handovers = await Handover.find(scope).select('finalAmount status createdAt').lean();
-
-    const totalHandovers = handovers.length;
-    const drafts = handovers.filter((h) => h.status === 'Draft').length;
-    const pendingReview = handovers.filter(
-      (h) => h.status === 'Submitted' || h.status === 'Under Review' || h.status === 'Resubmitted'
-    ).length;
-    const changesRequested = handovers.filter((h) => h.status === 'Changes Requested').length;
-    const accepted = handovers.filter((h) => h.status === 'Accepted' || h.status === 'Completed').length;
-    const totalCommercialValue = handovers.reduce((sum, h) => sum + (Number(h.finalAmount) || 0), 0);
+    const filter = this.handoverScope(user);
+    const [
+      totalHandovers,
+      drafts,
+      pendingReview,
+      changesRequested,
+      accepted,
+      valueAgg,
+      liveProjectsCount,
+      liveInvoicesCount,
+    ] = await Promise.all([
+      Handover.countDocuments(filter),
+      Handover.countDocuments({ ...filter, status: 'Draft' }),
+      Handover.countDocuments({ ...filter, status: { $in: ['Submitted', 'Under Review', 'Resubmitted'] } }),
+      Handover.countDocuments({ ...filter, status: 'Changes Requested' }),
+      Handover.countDocuments({ ...filter, status: { $in: ['Accepted', 'Completed'] } }),
+      Handover.aggregate([
+        { $match: filter },
+        { $group: { _id: null, totalValue: { $sum: '$finalAmount' } } },
+      ]),
+      Handover.countDocuments({ ...filter, project: { $ne: null } }),
+      Handover.countDocuments({ ...filter, invoice: { $ne: null } }),
+    ]);
 
     return {
       totalHandovers,
@@ -3405,121 +3899,153 @@ export class BDService {
       pendingReview,
       changesRequested,
       accepted,
-      totalCommercialValue,
+      totalCommercialValue: valueAgg[0]?.totalValue || 0,
+      liveProjectsCount,
+      liveInvoicesCount,
     };
   }
 
   static async getHandoverEligibleDeals(user) {
-    const dealScope = this.dealScope ? this.dealScope(user) : {};
+    const dealScope = this.dealScope(user);
     const wonDeals = await Deal.find({
       ...dealScope,
+      $or: [{ stage: 'Won' }, { status: 'Won' }, { status: 'In Handover' }, { status: 'Handover Accepted' }],
       isArchived: { $ne: true },
-      $or: [{ stage: 'Won' }, { status: 'Won' }],
     })
-      .populate('client', 'name company email phone clientCode contactPerson address')
-      .populate('lead', 'leadCode name company contactPerson phone email requirement')
-      .populate('proposal', 'title proposalId grandTotal status proposalNumber')
+      .populate('client', 'name company email phone gstin address city clientCode contactPerson')
+      .populate('lead', 'leadCode name company contactPerson phone email requirement notes')
+      .populate('proposal', 'proposalNumber title totalAmount grandTotal status scopeOfWork terms')
       .populate('owner', 'firstName lastName email department designation')
       .sort({ updatedAt: -1 })
       .lean();
 
-    const activeHandovers = await Handover.find({
+    const existingHandovers = await Handover.find({
       isArchived: { $ne: true },
-      status: { $nin: ['Rejected'] },
-    })
-      .select('deal handoverId status')
-      .lean();
+      status: { $nin: ['Rejected', 'Archived'] },
+    }).select('deal handoverId status projectName').lean();
 
-    const activeDealIds = new Set(activeHandovers.map((h) => String(h.deal)));
+    const handoverMap = new Map();
+    existingHandovers.forEach((h) => {
+      if (h.deal) handoverMap.set(String(h.deal), h);
+    });
 
-    return wonDeals.filter((d) => !activeDealIds.has(String(d._id)));
+    return wonDeals.map((deal) => {
+      const activeHandover = handoverMap.get(String(deal._id));
+      return {
+        ...deal,
+        hasActiveHandover: Boolean(activeHandover),
+        existingHandoverId: activeHandover?.handoverId || null,
+        existingHandoverStatus: activeHandover?.status || null,
+      };
+    });
   }
 
   static async listHandovers(query = {}, user) {
-    const scope = this.isBDManager(user) ? {} : { bdOwner: new mongoose.Types.ObjectId(user.userId) };
-
-    if (query.includeArchived !== 'true') {
-      scope.isArchived = { $ne: true };
+    const { status, search, startDate, endDate, page = 1, limit = 20, sort = '-createdAt' } = query;
+    const filter = this.handoverScope(user);
+    if (query.includeArchived === 'true') {
+      delete filter.isArchived;
     }
 
-    if (query.status && query.status !== 'all') {
-      if (query.status === 'Draft') {
-        scope.status = 'Draft';
-      } else if (query.status === 'Submitted') {
-        scope.status = 'Submitted';
-      } else if (query.status === 'Under Review') {
-        scope.status = { $in: ['Under Review', 'Resubmitted'] };
-      } else if (query.status === 'Changes Requested') {
-        scope.status = 'Changes Requested';
-      } else if (query.status === 'Accepted') {
-        scope.status = { $in: ['Accepted', 'Completed'] };
+    if (status && status !== 'all' && status !== 'All') {
+      if (status === 'Pending Review' || status === 'pending_review') {
+        filter.status = { $in: ['Submitted', 'Under Review', 'Resubmitted'] };
+      } else if (status === 'Under Review') {
+        filter.status = { $in: ['Under Review', 'Resubmitted'] };
+      } else if (status === 'Accepted') {
+        filter.status = { $in: ['Accepted', 'Completed'] };
       } else {
-        scope.status = query.status;
+        filter.status = status;
       }
     }
 
-    if (query.startDate || query.endDate) {
-      scope.createdAt = {};
-      if (query.startDate) scope.createdAt.$gte = new Date(query.startDate);
-      if (query.endDate) {
-        const end = new Date(query.endDate);
+    if (startDate || endDate) {
+      filter.createdAt = {};
+      if (startDate) filter.createdAt.$gte = new Date(startDate);
+      if (endDate) {
+        const end = new Date(endDate);
         end.setHours(23, 59, 59, 999);
-        scope.createdAt.$lte = end;
+        filter.createdAt.$lte = end;
       }
     }
 
-    if (query.search && query.search.trim()) {
-      const q = query.search.trim();
+    if (search && search.trim()) {
+      const q = search.trim();
       const regex = new RegExp(q, 'i');
-      scope.$or = [
-        { handoverId: regex },
-        { projectName: regex },
-        { bdNotes: regex },
-      ];
+      const [matchingDeals, matchingClients] = await Promise.all([
+        Deal.find({ $or: [{ dealId: regex }, { title: regex }] }).select('_id'),
+        Client.find({ $or: [{ name: regex }, { company: regex }] }).select('_id'),
+      ]);
+      const searchCond = {
+        $or: [
+          { handoverId: regex },
+          { projectName: regex },
+          { projectManagerName: regex },
+          { financeOwnerName: regex },
+          { deal: { $in: matchingDeals.map((d) => d._id) } },
+          { client: { $in: matchingClients.map((c) => c._id) } },
+        ],
+      };
+      if (filter.$or) {
+        filter.$and = [{ $or: filter.$or }, searchCond];
+        delete filter.$or;
+      } else {
+        filter.$or = searchCond.$or;
+      }
     }
 
-    const handovers = await Handover.find(scope)
-      .sort({ createdAt: -1 })
-      .populate('deal', 'dealId finalValue title paymentTerms stage status proposal')
-      .populate('client', 'name company email phone clientCode contactPerson address')
-      .populate('lead', 'leadCode name company contactPerson requirement')
-      .populate('proposal', 'proposalNumber title total status')
-      .populate('projectManager', 'firstName lastName email department designation')
-      .populate('financeOwner', 'firstName lastName email department designation')
-      .populate('bdOwner', 'firstName lastName email department designation')
-      .populate('reviewedBy', 'firstName lastName email')
-      .populate('project', 'name status budget category startDate dueDate')
-      .populate('invoice', 'invoiceNumber total status subtotal amount');
+    const pageNum = Math.max(1, parseInt(page, 10) || 1);
+    const limitNum = Math.max(1, Math.min(100, parseInt(limit, 10) || 20));
+    const skip = (pageNum - 1) * limitNum;
 
-    if (query.search && query.search.trim()) {
-      const q = query.search.trim().toLowerCase();
-      return handovers.filter((h) => {
-        const hid = (h.handoverId || '').toLowerCase();
-        const pName = (h.projectName || '').toLowerCase();
-        const cName = (h.client?.company || h.client?.name || '').toLowerCase();
-        const dTitle = (h.deal?.title || h.deal?.dealId || '').toLowerCase();
-        return hid.includes(q) || pName.includes(q) || cName.includes(q) || dTitle.includes(q);
-      });
-    }
+    const [total, handovers] = await Promise.all([
+      Handover.countDocuments(filter),
+      Handover.find(filter)
+        .populate('deal', 'dealId title finalValue value stage status paymentTerms proposal')
+        .populate('client', 'name company email phone clientCode contactPerson gstin address')
+        .populate('lead', 'leadCode name company contactPerson requirement')
+        .populate('proposal', 'proposalNumber title total status')
+        .populate('projectManager', 'firstName lastName email department designation')
+        .populate('financeOwner', 'firstName lastName email department designation')
+        .populate('bdOwner', 'firstName lastName email department designation')
+        .populate('reviewedBy', 'firstName lastName email')
+        .populate('project', 'name category status budget startDate dueDate')
+        .populate('invoice', 'invoiceNumber total amount subtotal status')
+        .sort(sort)
+        .skip(skip)
+        .limit(limitNum)
+        .lean(),
+    ]);
 
-    return handovers;
+    return {
+      handovers,
+      total,
+      page: pageNum,
+      totalPages: Math.ceil(total / limitNum) || 1,
+    };
   }
 
   static async getHandover(id, user) {
-    if (!mongoose.Types.ObjectId.isValid(id)) throw createValidationError('Invalid handover ID');
-    const handover = await Handover.findById(id)
-      .populate('deal', 'dealId finalValue title paymentTerms stage status proposal currency')
-      .populate('client', 'name company email phone clientCode contactPerson address gstin')
-      .populate('lead', 'leadCode name company contactPerson requirement')
-      .populate('proposal', 'proposalNumber title total status')
-      .populate('projectManager', 'firstName lastName email department designation')
-      .populate('financeOwner', 'firstName lastName email department designation')
-      .populate('bdOwner', 'firstName lastName email department designation')
-      .populate('reviewedBy', 'firstName lastName email')
-      .populate('project', 'name status budget category startDate dueDate')
-      .populate('invoice', 'invoiceNumber total status subtotal amount');
+    if (!mongoose.Types.ObjectId.isValid(id)) throw createValidationError('Invalid Handover ID');
 
-    if (!handover) throw createNotFoundError('Handover not found');
+    const handover = await Handover.findById(id)
+      .populate('deal')
+      .populate('client')
+      .populate('lead')
+      .populate('proposal')
+      .populate('projectManager', 'firstName lastName email designation department')
+      .populate('financeOwner', 'firstName lastName email designation department')
+      .populate('bdOwner', 'firstName lastName email designation department')
+      .populate('reviewedBy', 'firstName lastName email')
+      .populate('project')
+      .populate('invoice')
+      .populate('history.performedBy', 'firstName lastName email')
+      .lean();
+
+    if (!handover || handover.isArchived) throw createNotFoundError('Commercial handover not found');
+    if (!this.canAccessOwnedDoc(handover, user, ['bdOwner', 'projectManager', 'financeOwner'])) {
+      throw createForbiddenError('Access denied: you do not have permission to view this handover');
+    }
     return handover;
   }
 
@@ -3528,51 +4054,68 @@ export class BDService {
     const dealId = data.dealId || data.deal;
 
     const deal = await Deal.findById(dealId).populate('client').populate('lead').populate('proposal');
-    if (!deal) throw createNotFoundError('Deal not found');
-
-    const existingHandover = await Handover.findOne({
-      deal: deal._id,
-      isArchived: { $ne: true },
-      status: { $ne: 'Rejected' },
-    });
-    if (existingHandover) {
-      throw createValidationError(`A commercial handover (${existingHandover.handoverId}) already exists for this deal.`);
+    if (!deal) throw createNotFoundError('Referenced Won Deal not found');
+    if (!this.canAccessOwnedDoc(deal, user)) {
+      throw createForbiddenError('Access denied: you do not have permission to initiate handover for this deal');
     }
 
-    const hCount = await Handover.countDocuments();
-    const handoverId = `HO-${new Date().getFullYear()}-${String(1001 + hCount).padStart(4, '0')}`;
-    const userName = `${user?.firstName || ''} ${user?.lastName || ''}`.trim() || user?.email || 'BD User';
+    const existing = await Handover.findOne({
+      deal: deal._id,
+      isArchived: { $ne: true },
+      status: { $nin: ['Rejected', 'Archived'] },
+    });
+    if (existing) {
+      throw createValidationError(`An active commercial handover (${existing.handoverId}) already exists for this deal.`);
+    }
 
-    const initialStatus = data.status === 'Draft' ? 'Draft' : 'Submitted';
+    const userId = user.userId || user._id;
+    const userName = `${user?.firstName || ''} ${user?.lastName || ''}`.trim() || user?.name || user?.email || 'BD Team';
+    const count = await Handover.countDocuments();
+    const handoverId = `HO-${new Date().getFullYear()}-${String(1001 + count).padStart(4, '0')}`;
+
+    const initialStatus = data.status === 'Draft' && data.isSubmit !== true ? 'Draft' : 'Submitted';
     const isSubmitted = initialStatus === 'Submitted';
+
+    let pmName = data.projectManagerName || '';
+    if (data.projectManager && mongoose.Types.ObjectId.isValid(data.projectManager)) {
+      const pmUser = await User.findById(data.projectManager).select('firstName lastName name');
+      if (pmUser) pmName = `${pmUser.firstName || ''} ${pmUser.lastName || ''}`.trim() || pmUser.name;
+    }
+
+    let finName = data.financeOwnerName || '';
+    if (data.financeOwner && mongoose.Types.ObjectId.isValid(data.financeOwner)) {
+      const finUser = await User.findById(data.financeOwner).select('firstName lastName name');
+      if (finUser) finName = `${finUser.firstName || ''} ${finUser.lastName || ''}`.trim() || finUser.name;
+    }
 
     const handover = new Handover({
       handoverId,
       deal: deal._id,
-      client: deal.client?._id || data.client,
-      lead: deal.lead?._id || null,
+      client: deal.client?._id || data.client || deal.client,
+      lead: deal.lead?._id || data.lead || null,
       proposal: deal.proposal?._id || deal.proposal || data.proposal || null,
-      projectName: data.projectName || deal.title || `Project for ${deal.client?.company || deal.client?.name || 'Client'}`,
-      finalAmount: Number(data.finalAmount) || deal.finalValue || 0,
+      projectName: data.projectName || deal.title || `${deal.client?.company || deal.client?.name || 'Client'} - Project Execution`,
+      finalAmount: Number(data.finalAmount || data.finalValue || deal.finalValue || deal.value || 0),
       currency: data.currency || deal.currency || 'INR',
-      scopeOfWork: data.scopeOfWork || deal.scopeOfWork || '',
+      scopeOfWork: data.scopeOfWork || deal.scopeOfWork || deal.lead?.requirement || '',
       requirements: data.requirements || deal.requirements || '',
       deliverables: Array.isArray(data.deliverables) ? data.deliverables.join(', ') : (data.deliverables || ''),
       timeline: data.timeline || '6-8 weeks',
-      startDate: data.startDate || deal.expectedStartDate || new Date(),
-      targetDeliveryDate: data.targetDeliveryDate || deal.expectedEndDate || new Date(Date.now() + 60 * 24 * 60 * 60 * 1000),
-      paymentTerms: data.paymentTerms || deal.paymentTerms || '',
+      startDate: data.startDate ? new Date(data.startDate) : (deal.expectedStartDate || new Date()),
+      targetDeliveryDate: data.targetDeliveryDate ? new Date(data.targetDeliveryDate) : (deal.expectedEndDate || new Date(Date.now() + 60 * 24 * 60 * 60 * 1000)),
+      paymentTerms: data.paymentTerms || deal.paymentTerms || '50% Advance, 50% on Delivery',
       specialCommitments: Array.isArray(data.specialCommitments)
         ? data.specialCommitments.join(', ')
         : (data.specialCommitments || deal.specialCommitments || ''),
-      bdNotes: data.bdNotes || '',
-      bdOwner: deal.owner || user.userId,
+      bdNotes: data.bdNotes || data.internalNotes || '',
+      bdOwner: deal.owner || userId,
       bdOwnerName: userName,
       projectManager: data.projectManager && mongoose.Types.ObjectId.isValid(data.projectManager) ? data.projectManager : null,
-      projectManagerName: data.projectManagerName || '',
+      projectManagerName: pmName,
       financeOwner: data.financeOwner && mongoose.Types.ObjectId.isValid(data.financeOwner) ? data.financeOwner : null,
-      financeOwnerName: data.financeOwnerName || '',
-      advancePayment: Number(data.advancePayment) || 0,
+      financeOwnerName: finName,
+      submittedAt: isSubmitted ? new Date() : null,
+      advancePayment: Number(data.advancePayment || 0),
       poNumber: data.poNumber || '',
       dependencies: data.dependencies || '',
       risks: data.risks || '',
@@ -3581,26 +4124,25 @@ export class BDService {
       invoicePrerequisites: data.invoicePrerequisites || '',
       billingMilestones: data.billingMilestones || '',
       readinessChecklist: data.readinessChecklist || {
-        commercialScopeConfirmed: true,
-        deliverablesDocumented: !!data.deliverables,
-        proposalVerified: !!deal.proposal,
-        projectOwnerAssigned: !!data.projectManager,
-        financeOwnerAssigned: !!data.financeOwner,
-        paymentTermsConfirmed: !!data.paymentTerms,
-        billingInfoVerified: !!data.clientBillingDetails,
+        commercialScopeConfirmed: Boolean(data.scopeOfWork || deal.scopeOfWork),
+        deliverablesDocumented: Boolean(data.deliverables),
+        proposalVerified: Boolean(deal.proposal),
+        projectOwnerAssigned: Boolean(data.projectManager),
+        financeOwnerAssigned: Boolean(data.financeOwner),
+        paymentTermsConfirmed: Boolean(data.paymentTerms || deal.paymentTerms),
+        billingInfoVerified: Boolean(data.clientBillingDetails || deal.client?.gstin),
         documentsAttached: false,
-        risksRecorded: !!data.risks,
+        risksRecorded: Boolean(data.risks),
       },
       status: initialStatus,
-      submittedAt: isSubmitted ? new Date() : null,
       history: [
         {
-          action: isSubmitted ? 'Handover Created & Submitted for Review' : 'Handover Draft Created',
+          action: isSubmitted ? 'Submitted Handover' : 'Created Draft',
           fromStatus: '',
           toStatus: initialStatus,
-          performedBy: user.userId,
+          performedBy: userId,
           performedByName: userName,
-          note: data.bdNotes || 'Initial creation',
+          note: isSubmitted ? 'Handover created and submitted for PM/Finance review' : 'Handover draft created',
           timestamp: new Date(),
         },
       ],
@@ -3616,11 +4158,12 @@ export class BDService {
 
     if (isSubmitted) {
       const reviewUsers = await User.find({
+        isActive: true,
         $or: [
           { role: { $in: ['admin', 'super_admin'] } },
-          { department: { $in: ['Finance', 'Tech'] } },
+          { department: { $in: ['Finance', 'Tech', 'IT'] } },
         ],
-      });
+      }).select('_id').limit(15);
 
       for (const rUser of reviewUsers) {
         await Notification.create({
@@ -3636,67 +4179,85 @@ export class BDService {
   }
 
   static async updateHandover(id, data, user) {
-    if (!mongoose.Types.ObjectId.isValid(id)) throw createValidationError('Invalid handover ID');
+    if (!mongoose.Types.ObjectId.isValid(id)) throw createValidationError('Invalid Handover ID');
     const handover = await Handover.findById(id);
-    if (!handover) throw createNotFoundError('Handover not found');
+    if (!handover || handover.isArchived) throw createNotFoundError('Handover not found');
+    if (!this.canAccessOwnedDoc(handover, user, ['bdOwner', 'projectManager', 'financeOwner'])) {
+      throw createForbiddenError('Access denied: you do not have permission to update this handover');
+    }
 
-    const userName = `${user?.firstName || ''} ${user?.lastName || ''}`.trim() || user?.email || 'User';
+    const userId = user.userId || user._id;
+    const userName = `${user?.firstName || ''} ${user?.lastName || ''}`.trim() || user?.name || user?.email || 'User';
+
+    const isSubmitting = data.isSubmit === true;
+    const prevStatus = handover.status;
+    let nextStatus = prevStatus;
+
+    if (isSubmitting && (prevStatus === 'Draft' || prevStatus === 'Changes Requested')) {
+      nextStatus = prevStatus === 'Changes Requested' ? 'Resubmitted' : 'Submitted';
+      handover.submittedAt = new Date();
+    }
 
     const updatable = [
-      'projectName',
-      'finalAmount',
-      'currency',
-      'scopeOfWork',
-      'requirements',
-      'deliverables',
-      'timeline',
-      'startDate',
-      'targetDeliveryDate',
-      'paymentTerms',
-      'specialCommitments',
-      'bdNotes',
-      'projectManager',
-      'projectManagerName',
-      'financeOwner',
-      'financeOwnerName',
-      'advancePayment',
-      'poNumber',
-      'dependencies',
-      'risks',
-      'exclusions',
-      'clientBillingDetails',
-      'invoicePrerequisites',
-      'billingMilestones',
-      'readinessChecklist',
+      'projectName', 'currency', 'scopeOfWork', 'deliverables', 'requirements',
+      'timeline', 'paymentTerms', 'specialCommitments', 'bdNotes', 'poNumber',
+      'dependencies', 'risks', 'exclusions', 'clientBillingDetails',
+      'invoicePrerequisites', 'billingMilestones',
     ];
-
     updatable.forEach((f) => {
       if (data[f] !== undefined) handover[f] = data[f];
     });
+    if (data.finalAmount !== undefined) handover.finalAmount = Number(data.finalAmount);
+    if (data.advancePayment !== undefined) handover.advancePayment = Number(data.advancePayment);
+    if (data.startDate !== undefined) handover.startDate = data.startDate ? new Date(data.startDate) : null;
+    if (data.targetDeliveryDate !== undefined) handover.targetDeliveryDate = data.targetDeliveryDate ? new Date(data.targetDeliveryDate) : null;
 
-    if (data.status && data.status !== handover.status) {
-      const oldStatus = handover.status;
-      handover.status = data.status;
-      if (data.status === 'Submitted' && !handover.submittedAt) {
-        handover.submittedAt = new Date();
+    if (data.projectManager !== undefined) {
+      handover.projectManager = data.projectManager && mongoose.Types.ObjectId.isValid(data.projectManager) ? data.projectManager : null;
+      if (handover.projectManager) {
+        const pmUser = await User.findById(handover.projectManager).select('firstName lastName name');
+        handover.projectManagerName = pmUser ? `${pmUser.firstName || ''} ${pmUser.lastName || ''}`.trim() || pmUser.name : '';
+      } else {
+        handover.projectManagerName = '';
       }
+    }
+
+    if (data.financeOwner !== undefined) {
+      handover.financeOwner = data.financeOwner && mongoose.Types.ObjectId.isValid(data.financeOwner) ? data.financeOwner : null;
+      if (handover.financeOwner) {
+        const finUser = await User.findById(handover.financeOwner).select('firstName lastName name');
+        handover.financeOwnerName = finUser ? `${finUser.firstName || ''} ${finUser.lastName || ''}`.trim() || finUser.name : '';
+      } else {
+        handover.financeOwnerName = '';
+      }
+    }
+
+    if (data.readinessChecklist) {
+      handover.readinessChecklist = {
+        ...(handover.readinessChecklist?.toObject ? handover.readinessChecklist.toObject() : (handover.readinessChecklist || {})),
+        ...data.readinessChecklist,
+      };
+    }
+
+    if (nextStatus !== prevStatus) {
+      handover.status = nextStatus;
       handover.history.push({
-        action: `Status Updated to ${data.status}`,
-        fromStatus: oldStatus,
-        toStatus: data.status,
-        performedBy: user.userId,
+        action: `${nextStatus} Handover`,
+        fromStatus: prevStatus,
+        toStatus: nextStatus,
+        performedBy: userId,
         performedByName: userName,
-        note: data.note || 'Status updated via edit form',
+        note: data.notes || 'Handover submitted for review',
         timestamp: new Date(),
       });
     } else {
       handover.history.push({
-        action: 'Handover Details Updated',
-        fromStatus: handover.status,
-        toStatus: handover.status,
-        performedBy: user.userId,
+        action: 'Updated Handover',
+        fromStatus: prevStatus,
+        toStatus: prevStatus,
+        performedBy: userId,
         performedByName: userName,
-        note: 'Record fields updated',
+        note: data.notes || 'Handover details updated',
         timestamp: new Date(),
       });
     }
@@ -3705,137 +4266,237 @@ export class BDService {
     return this.getHandover(id, user);
   }
 
-  static async updateHandoverStatus(id, { status, note, reviewNotes }, user) {
-    if (!mongoose.Types.ObjectId.isValid(id)) throw createValidationError('Invalid handover ID');
+  static async updateHandoverStatus(id, { status, targetStatus, note, reason, reviewNotes }, user) {
+    if (!mongoose.Types.ObjectId.isValid(id)) throw createValidationError('Invalid Handover ID');
     const handover = await Handover.findById(id).populate('deal').populate('client');
-    if (!handover) throw createNotFoundError('Handover not found');
-
-    if (status === 'Changes Requested' && !note && !reviewNotes) {
-      throw createValidationError('A comment or reason is required when requesting changes');
+    if (!handover || handover.isArchived) throw createNotFoundError('Handover not found');
+    if (!this.canAccessOwnedDoc(handover, user, ['bdOwner', 'projectManager', 'financeOwner'])) {
+      throw createForbiddenError('Access denied: you do not have permission to update this handover');
     }
 
-    const userName = `${user?.firstName || ''} ${user?.lastName || ''}`.trim() || user?.email || 'Reviewer';
-    const oldStatus = handover.status;
+    const nextStatus = status || targetStatus;
+    if (!nextStatus) throw createValidationError('Target status is required');
 
-    handover.status = status;
-    if (reviewNotes || note) {
-      handover.reviewNotes = reviewNotes || note;
+    // Review decisions (Accepted/Rejected/Changes Requested) require BD Manager, Admin, or assigned PM/Finance reviewer
+    const userId = user.userId || user._id;
+    const isReviewer = this.isBDManager(user) || String(handover.projectManager) === String(userId) || String(handover.financeOwner) === String(userId);
+    if (['Accepted', 'Rejected', 'Under Review', 'Changes Requested', 'Completed'].includes(nextStatus) && !isReviewer) {
+      throw createForbiddenError('Only BD Head/Manager, Admin, or assigned PM/Finance Reviewer can review or accept handovers');
     }
-    handover.reviewedBy = user.userId;
-    handover.reviewedByName = userName;
-    handover.reviewedAt = new Date();
 
-    if (status === 'Submitted' && !handover.submittedAt) {
+    const validTransitions = {
+      Draft: ['Submitted', 'Archived'],
+      Submitted: ['Under Review', 'Changes Requested', 'Accepted', 'Rejected'],
+      'Under Review': ['Accepted', 'Changes Requested', 'Rejected'],
+      'Changes Requested': ['Submitted', 'Resubmitted', 'Draft'],
+      Resubmitted: ['Under Review', 'Accepted', 'Changes Requested', 'Rejected'],
+      Accepted: ['Completed', 'Archived'],
+      Rejected: ['Draft', 'Archived'],
+    };
+
+    const allowed = validTransitions[handover.status] || [];
+    if (!allowed.includes(nextStatus)) {
+      throw createValidationError(`Cannot transition handover from "${handover.status}" to "${nextStatus}". Allowed: ${allowed.join(', ')}`);
+    }
+
+    const finalNote = reviewNotes || note || reason || '';
+    if (nextStatus === 'Changes Requested' && !finalNote.trim()) {
+      throw createValidationError('A note or reason is required when requesting changes.');
+    }
+
+    const userName = `${user?.firstName || ''} ${user?.lastName || ''}`.trim() || user?.name || user?.email || 'Reviewer';
+    const prevStatus = handover.status;
+    handover.status = nextStatus;
+
+    if (nextStatus === 'Submitted' || nextStatus === 'Resubmitted') {
       handover.submittedAt = new Date();
+      if (handover.deal) {
+        await Deal.findByIdAndUpdate(handover.deal._id || handover.deal, { $set: { status: 'In Handover', handover: handover._id } });
+      }
+    }
+
+    if (['Accepted', 'Rejected', 'Changes Requested', 'Under Review'].includes(nextStatus)) {
+      handover.reviewedBy = userId;
+      handover.reviewedByName = userName;
+      handover.reviewedAt = new Date();
+      if (finalNote) handover.reviewNotes = finalNote;
+    }
+
+    if (nextStatus === 'Accepted') {
+      await this.integrateAcceptedHandover(handover, user);
     }
 
     handover.history.push({
-      action: `Workflow: ${oldStatus} -> ${status}`,
-      fromStatus: oldStatus,
-      toStatus: status,
-      performedBy: user.userId,
+      action: `Status changed to ${nextStatus}`,
+      fromStatus: prevStatus,
+      toStatus: nextStatus,
+      performedBy: userId,
       performedByName: userName,
-      note: note || reviewNotes || `Transitioned to ${status}`,
+      note: finalNote || `Status updated to ${nextStatus}`,
       timestamp: new Date(),
     });
-
-    // When status is Accepted, create project and invoice if not already created
-    if (status === 'Accepted') {
-      if (!handover.project) {
-        const project = await Project.create({
-          name: handover.projectName,
-          description: `${handover.scopeOfWork}\n\nDeliverables:\n${handover.deliverables}`,
-          category: 'Tech',
-          status: 'Active',
-          startDate: handover.startDate || new Date(),
-          dueDate: handover.targetDeliveryDate || new Date(Date.now() + 60 * 24 * 60 * 60 * 1000),
-          clientId: handover.client?._id || handover.client,
-          owner: handover.projectManager || handover.bdOwner,
-          department: 'Tech',
-          budget: handover.finalAmount,
-          priority: 'High',
-        });
-        handover.project = project._id;
-      }
-
-      if (!handover.invoice) {
-        const invCount = await Invoice.countDocuments();
-        const invoiceNumber = `INV-${new Date().getFullYear()}-${String(1001 + invCount).padStart(4, '0')}`;
-
-        const invoice = await Invoice.create({
-          user: handover.financeOwner || handover.bdOwner,
-          invoiceNumber,
-          clientName: handover.client?.name || handover.client?.company || 'Client',
-          client: handover.client?._id || handover.client,
-          project: handover.project,
-          proposal: handover.proposal,
-          issueDate: new Date(),
-          dueDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
-          amount: handover.finalAmount,
-          subtotal: handover.finalAmount,
-          total: handover.finalAmount,
-          status: 'Draft',
-          description: `Commercial Invoice for ${handover.projectName} (${handover.handoverId})`,
-          paymentTerms: handover.paymentTerms || 'Net 30',
-        });
-        handover.invoice = invoice._id;
-      }
-
-      if (handover.deal) {
-        const dealDoc = await Deal.findById(handover.deal._id || handover.deal);
-        if (dealDoc) {
-          dealDoc.project = handover.project;
-          dealDoc.invoice = handover.invoice;
-          dealDoc.status = 'Handover Accepted';
-          await dealDoc.save();
-        }
-      }
-
-      await Notification.create({
-        recipient: handover.bdOwner,
-        title: '✅ Handover Accepted!',
-        message: `Commercial Handover ${handover.handoverId} has been accepted. Project and Finance records are active.`,
-        type: 'Success',
-      });
-    }
 
     await handover.save();
     return this.getHandover(id, user);
   }
 
-  static async reviewHandover(id, { status, reviewNotes }, user) {
-    return this.updateHandoverStatus(id, { status, reviewNotes }, user);
+  static async reviewHandover(id, { status, reviewNotes, note, reason }, user) {
+    return this.updateHandoverStatus(id, { status, reviewNotes, note, reason }, user);
   }
 
-  static async updateHandoverChecklist(id, { checklist }, user) {
-    if (!mongoose.Types.ObjectId.isValid(id)) throw createValidationError('Invalid handover ID');
-    const handover = await Handover.findById(id);
-    if (!handover) throw createNotFoundError('Handover not found');
+  static async integrateAcceptedHandover(handover, user) {
+    const userId = user?.userId || user?._id || handover.bdOwner;
 
-    if (checklist) {
-      handover.readinessChecklist = {
-        ...(handover.readinessChecklist || {}),
-        ...checklist,
-      };
+    // 1. Create linked Project if missing
+    if (!handover.project) {
+      const newProject = await Project.create({
+        name: handover.projectName || 'Commercial Handover Project',
+        description: `${handover.scopeOfWork || ''}${handover.deliverables ? `\n\nDeliverables:\n${handover.deliverables}` : ''}`.trim() || 'Automated project created from Commercial Handover',
+        scope: handover.scopeOfWork || '',
+        category: 'Tech',
+        status: 'Active',
+        startDate: handover.startDate || new Date(),
+        dueDate: handover.targetDeliveryDate || new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+        owner: handover.projectManager || handover.bdOwner || userId,
+        clientId: handover.client?._id || handover.client || null,
+        deal: handover.deal?._id || handover.deal || null,
+        handover: handover._id,
+        department: 'PROJECT MANAGEMENT',
+        priority: 'High',
+        budget: Number(handover.finalAmount || 0),
+        actualCost: 0,
+      });
+      handover.project = newProject._id;
+    }
+
+    // 2. Create linked Finance Invoice if missing
+    if (!handover.invoice) {
+      const clientId = handover.client?._id || handover.client;
+      const clientDoc = clientId ? await Client.findById(clientId).select('name company email phone gstin address') : null;
+      const invoiceNumber = await this.generateUniqueInvoiceNumber();
+
+      const subtotal = Number(handover.finalAmount || 0);
+      const cgst = Math.round(subtotal * 0.09);
+      const sgst = Math.round(subtotal * 0.09);
+      const totalTax = cgst + sgst;
+      const total = subtotal + totalTax;
+
+      const newInvoice = await Invoice.create({
+        user: handover.financeOwner || handover.bdOwner || userId,
+        invoiceNumber,
+        clientName: clientDoc?.company || clientDoc?.name || handover.projectName,
+        client: clientId || null,
+        project: handover.project || null,
+        proposal: handover.proposal?._id || handover.proposal || null,
+        mobileNo: clientDoc?.phone || '',
+        email: clientDoc?.email || '',
+        gstin: clientDoc?.gstin || '',
+        address: clientDoc?.address || '',
+        issueDate: new Date(),
+        dueDate: new Date(Date.now() + 15 * 24 * 60 * 60 * 1000),
+        amount: subtotal,
+        subtotal,
+        discount: 0,
+        taxType: 'GST',
+        cgst,
+        sgst,
+        totalTax,
+        total,
+        currency: handover.currency || 'INR',
+        status: 'Draft',
+        paymentTerms: handover.paymentTerms || '50% Advance, 50% on Delivery',
+        description: `Commercial Invoice for ${handover.projectName} (${handover.handoverId})`,
+        items: [
+          {
+            name: handover.projectName,
+            description: handover.scopeOfWork || 'Commercial Deliverables',
+            qty: 1,
+            unit: 'Package',
+            rate: subtotal,
+            discount: 0,
+            taxRate: 18,
+            taxAmount: totalTax,
+            amount: subtotal,
+          },
+        ],
+      });
+      handover.invoice = newInvoice._id;
+    }
+
+    // 3. Back-link Deal with Project, Invoice, Handover & status
+    if (handover.deal) {
+      const dealId = handover.deal?._id || handover.deal;
+      await Deal.findByIdAndUpdate(dealId, {
+        $set: {
+          project: handover.project,
+          invoice: handover.invoice,
+          handover: handover._id,
+          status: 'Handover Accepted',
+        },
+      });
+    }
+
+    // 4. Notify BD Owner
+    if (handover.bdOwner) {
+      await Notification.create({
+        recipient: handover.bdOwner,
+        title: '✅ Handover Accepted!',
+        message: `Commercial Handover ${handover.handoverId} has been accepted. Project & Finance Invoice are linked and active.`,
+        type: 'Success',
+      });
+    }
+  }
+
+  static async updateHandoverChecklist(id, data = {}, user) {
+    if (!mongoose.Types.ObjectId.isValid(id)) throw createValidationError('Invalid Handover ID');
+    const handover = await Handover.findById(id);
+    if (!handover || handover.isArchived) throw createNotFoundError('Handover not found');
+    if (!this.canAccessOwnedDoc(handover, user, ['bdOwner', 'projectManager', 'financeOwner'])) {
+      throw createForbiddenError('Access denied: you do not have permission to update this checklist');
+    }
+
+    const userId = user.userId || user._id;
+    const userName = `${user?.firstName || ''} ${user?.lastName || ''}`.trim() || user?.name || user?.email || 'User';
+    const patch = data.checklist || data;
+
+    if (patch && typeof patch === 'object') {
+      const currentChecklist = handover.readinessChecklist?.toObject
+        ? handover.readinessChecklist.toObject()
+        : (handover.readinessChecklist || {});
+      handover.readinessChecklist = { ...currentChecklist, ...patch };
+      handover.history.push({
+        action: 'Updated Readiness Checklist',
+        fromStatus: handover.status,
+        toStatus: handover.status,
+        performedBy: userId,
+        performedByName: userName,
+        note: 'Readiness checklist items updated',
+        timestamp: new Date(),
+      });
       await handover.save();
     }
     return this.getHandover(id, user);
   }
 
   static async deleteHandover(id, user) {
-    if (!mongoose.Types.ObjectId.isValid(id)) throw createValidationError('Invalid handover ID');
+    if (!mongoose.Types.ObjectId.isValid(id)) throw createValidationError('Invalid Handover ID');
     const handover = await Handover.findById(id);
     if (!handover) throw createNotFoundError('Handover not found');
+    if (!this.canAccessOwnedDoc(handover, user, ['bdOwner'])) {
+      throw createForbiddenError('Access denied: you do not have permission to archive this handover');
+    }
 
-    const userName = `${user?.firstName || ''} ${user?.lastName || ''}`.trim() || user?.email || 'User';
+    const userId = user.userId || user._id;
+    const userName = `${user?.firstName || ''} ${user?.lastName || ''}`.trim() || user?.name || user?.email || 'User';
 
+    const prevStatus = handover.status;
     handover.isArchived = true;
     handover.status = 'Archived';
     handover.history.push({
-      action: 'Handover Archived',
-      fromStatus: handover.status,
+      action: 'Archived Handover',
+      fromStatus: prevStatus,
       toStatus: 'Archived',
-      performedBy: user.userId,
+      performedBy: userId,
       performedByName: userName,
       note: 'Record archived according to retention policy',
       timestamp: new Date(),
@@ -3895,7 +4556,7 @@ export class BDService {
       requirements: data.requirements || leadDoc?.requirement || '',
       scopeOfWork: data.scopeOfWork || '',
       paymentTerms: data.paymentTerms || '50% Advance, 50% on Final Delivery & Acceptance',
-      owner: ((this.isPrivileged(user) || this.isBDStaff(user)) && data.owner && mongoose.Types.ObjectId.isValid(data.owner))
+      owner: (this.isBDManager(user) && data.owner && mongoose.Types.ObjectId.isValid(data.owner))
         ? data.owner
         : (leadDoc?.owner || user?.userId),
       ownerName: userName,
@@ -4013,7 +4674,7 @@ export class BDService {
     if (data.nextActionDate !== undefined) deal.nextActionDate = data.nextActionDate ? new Date(data.nextActionDate) : null;
 
     if (data.client && mongoose.Types.ObjectId.isValid(data.client)) deal.client = data.client;
-    if (data.owner && mongoose.Types.ObjectId.isValid(data.owner) && (this.isPrivileged(user) || this.isBDStaff(user))) {
+    if (data.owner && mongoose.Types.ObjectId.isValid(data.owner) && this.isBDManager(user)) {
       deal.owner = data.owner;
     }
 
@@ -4063,14 +4724,6 @@ export class BDService {
       .populate('owner', 'firstName lastName email department');
   }
 
-  static async updateOpportunityStage(id, data, user) {
-    return this.updateDeal(id, {
-      stage: data.stage || data.targetStage,
-      note: data.note || data.stageNote,
-      lostReason: data.lostReason,
-    }, user);
-  }
-
   static async deleteDeal(id, user) {
     if (!mongoose.Types.ObjectId.isValid(id)) throw createValidationError('Invalid deal ID');
     const scope = this.dealScope(user);
@@ -4083,21 +4736,11 @@ export class BDService {
     return { success: true, deleted: true, dealId: deal.dealId, id };
   }
 
-  static async getClientOpportunities(clientId, user) {
-    if (!mongoose.Types.ObjectId.isValid(clientId)) throw createValidationError('Invalid client ID');
-    const res = await this.listDeals({ client: clientId, includeClosed: 'true' }, user);
-    return Array.isArray(res) ? res : (res.deals || []);
-  }
-
-  static async createClientOpportunity(clientId, data, user) {
-    return this.createDeal({ ...data, client: clientId }, user);
-  }
-
   static dealScope(user, query = {}) {
-    const isTeamViewer = this.isPrivileged(user) || this.isBDStaff(user);
+    const isMgr = this.isBDManager(user);
     const scope = {};
-    if (!isTeamViewer) {
-      const uid = user?.userId && mongoose.Types.ObjectId.isValid(user.userId) ? new mongoose.Types.ObjectId(user.userId) : null;
+    if (!isMgr) {
+      const uid = this.userObjectId(user);
       if (uid) {
         scope.$or = [{ owner: uid }, { sharedWith: uid }, { createdBy: uid }];
       }
@@ -4625,53 +5268,92 @@ export class BDService {
   // ─────────────────────────────────────────────────────────────
   // 10. TARGETS & SERVICE CATALOG
   // ─────────────────────────────────────────────────────────────
-  static async getTargets(userId, month, year) {
+  static async getTargets(userId, month, year, periodType = 'monthly', requestingUser = null) {
     const now = new Date();
     const m = month ? Number(month) : now.getMonth() + 1;
     const y = year ? Number(year) : now.getFullYear();
-    const uid = userId ? new mongoose.Types.ObjectId(userId) : null;
+    const mode = String(periodType || 'monthly').toLowerCase();
 
-    let targetDoc = null;
-    if (uid) {
-      targetDoc = await BDTarget.findOne({ user: uid, month: m, year: y });
+    if (requestingUser && userId && String(userId) !== String(requestingUser.userId || requestingUser._id)) {
+      this.assertBDManager(requestingUser, 'Access denied: only BD Head/Manager or Admin can view other team members targets');
     }
 
-    // Auto calculate actuals strictly from Atlas DB
-    const startOfMonth = new Date(y, m - 1, 1);
-    const endOfMonth = new Date(y, m, 0, 23, 59, 59);
+    const targetUserId = userId || requestingUser?.userId || requestingUser?._id;
+    const uid = targetUserId && mongoose.Types.ObjectId.isValid(targetUserId)
+      ? new mongoose.Types.ObjectId(targetUserId)
+      : null;
+
+    let startDate = new Date(y, m - 1, 1, 0, 0, 0);
+    let endDate = new Date(y, m, 0, 23, 59, 59, 999);
+    let targetMatch = { year: y, month: m };
+
+    if (mode === 'quarterly') {
+      const qIdx = Math.floor((m - 1) / 3);
+      const qStartMonth = qIdx * 3 + 1;
+      const qEndMonth = qStartMonth + 2;
+      startDate = new Date(y, qStartMonth - 1, 1, 0, 0, 0);
+      endDate = new Date(y, qEndMonth, 0, 23, 59, 59, 999);
+      targetMatch = { year: y, month: { $gte: qStartMonth, $lte: qEndMonth } };
+    } else if (mode === 'yearly') {
+      startDate = new Date(y, 0, 1, 0, 0, 0);
+      endDate = new Date(y, 11, 31, 23, 59, 59, 999);
+      targetMatch = { year: y };
+    }
+
+    if (uid) {
+      targetMatch.user = uid;
+    }
+
+    const targetDocs = await BDTarget.find(targetMatch).lean();
+    const aggregatedTarget = targetDocs.reduce(
+      (acc, t) => ({
+        leadTarget: acc.leadTarget + (Number(t.leadTarget) || 0),
+        meetingTarget: acc.meetingTarget + (Number(t.meetingTarget) || 0),
+        proposalTarget: acc.proposalTarget + (Number(t.proposalTarget) || 0),
+        wonDealTarget: acc.wonDealTarget + (Number(t.wonDealTarget) || 0),
+        revenueTarget: acc.revenueTarget + (Number(t.revenueTarget) || 0),
+      }),
+      { leadTarget: 0, meetingTarget: 0, proposalTarget: 0, wonDealTarget: 0, revenueTarget: 0 }
+    );
 
     const userFilter = uid ? { owner: uid } : {};
-    const [actualLeads, actualDeals, actualMeetings] = await Promise.all([
-      Lead.countDocuments({ ...userFilter, createdAt: { $gte: startOfMonth, $lte: endOfMonth } }),
-      Deal.find({ ...(uid ? { owner: uid } : {}), createdAt: { $gte: startOfMonth, $lte: endOfMonth } }),
-      Activity.countDocuments({ ...(uid ? { user: uid } : {}), type: 'Meeting', createdAt: { $gte: startOfMonth, $lte: endOfMonth } }),
+    const [actualLeads, actualDeals, actualMeetings, actualProposals] = await Promise.all([
+      Lead.countDocuments({ ...userFilter, createdAt: { $gte: startDate, $lte: endDate } }),
+      Deal.find({ ...(uid ? { owner: uid } : {}), $or: [{ stage: 'Won' }, { status: 'Won' }, { status: 'In Handover' }, { status: 'Handover Accepted' }], createdAt: { $gte: startDate, $lte: endDate } }).select('finalValue'),
+      Activity.countDocuments({ ...(uid ? { user: uid } : {}), type: 'Meeting', isArchived: { $ne: true }, createdAt: { $gte: startDate, $lte: endDate } }),
+      Proposal.countDocuments({ ...(uid ? { createdBy: uid } : {}), isArchived: { $ne: true }, createdAt: { $gte: startDate, $lte: endDate } }),
     ]);
 
     const actualRevenue = actualDeals.reduce((sum, d) => sum + (Number(d.finalValue) || 0), 0);
 
     return {
-      target: targetDoc || {
-        leadTarget: 0,
-        meetingTarget: 0,
-        proposalTarget: 0,
-        wonDealTarget: 0,
-        revenueTarget: 0,
-      },
+      periodType: mode,
+      month: m,
+      year: y,
+      target: targetDocs.length === 1 && mode === 'monthly' ? targetDocs[0] : aggregatedTarget,
       actuals: {
         leads: actualLeads,
         meetings: actualMeetings,
+        proposals: actualProposals,
         wonDeals: actualDeals.length,
         revenue: actualRevenue,
       },
       achievement: {
-        leadsPct: targetDoc?.leadTarget ? Math.min(100, Math.round((actualLeads / targetDoc.leadTarget) * 100)) : 0,
-        revenuePct: targetDoc?.revenueTarget ? Math.min(100, Math.round((actualRevenue / targetDoc.revenueTarget) * 100)) : 0,
+        leadsPct: aggregatedTarget.leadTarget ? Math.min(100, Math.round((actualLeads / aggregatedTarget.leadTarget) * 100)) : 0,
+        meetingsPct: aggregatedTarget.meetingTarget ? Math.min(100, Math.round((actualMeetings / aggregatedTarget.meetingTarget) * 100)) : 0,
+        proposalsPct: aggregatedTarget.proposalTarget ? Math.min(100, Math.round((actualProposals / aggregatedTarget.proposalTarget) * 100)) : 0,
+        dealsPct: aggregatedTarget.wonDealTarget ? Math.min(100, Math.round((actualDeals.length / aggregatedTarget.wonDealTarget) * 100)) : 0,
+        revenuePct: aggregatedTarget.revenueTarget ? Math.min(100, Math.round((actualRevenue / aggregatedTarget.revenueTarget) * 100)) : 0,
       },
     };
   }
 
   static async saveTarget(data, user) {
-    const uid = data.userId || user.userId;
+    const currentUid = String(user.userId || user._id || '');
+    const uid = data.userId || currentUid;
+    if (String(uid) !== currentUid) {
+      this.assertBDManager(user, 'Only Business Development Head/Manager or Admin can assign targets for other employees');
+    }
     const m = Number(data.month) || (new Date().getMonth() + 1);
     const y = Number(data.year) || new Date().getFullYear();
 
@@ -4683,7 +5365,7 @@ export class BDService {
         proposalTarget: Number(data.proposalTarget) || 0,
         wonDealTarget: Number(data.wonDealTarget) || 0,
         revenueTarget: Number(data.revenueTarget) || 0,
-        setBy: user.userId,
+        setBy: user.userId || user._id,
       },
       { upsert: true, new: true }
     );
@@ -4698,6 +5380,7 @@ export class BDService {
   }
 
   static async createService(data, user) {
+    this.assertBDManager(user, 'Only Business Development Head/Manager or Admin can add catalog services');
     if (!data.name || !data.category) throw createValidationError('Name and Category are required');
     const service = await ServiceCatalog.create({
       category: data.category,
@@ -4706,7 +5389,7 @@ export class BDService {
       description: data.description || '',
       basePrice: Number(data.basePrice) || 0,
       billingUnit: data.billingUnit || 'Project',
-      features: Array.isArray(data.features) ? data.features : (data.features ? String(data.features).split(',').map(f => f.trim()) : []),
+      features: Array.isArray(data.features) ? data.features : (data.features ? String(data.features).split(',').map((f) => f.trim()).filter(Boolean) : []),
       isActive: true,
     });
     return service;
@@ -4730,16 +5413,20 @@ export class BDService {
   // 12. CLIENT MANAGEMENT & CRM LIFECYCLE
   // ─────────────────────────────────────────────────────────────
   static async listClients(query = {}, user) {
-    const isBDStaffMember = this.isBDStaff(user);
+    const isMgr = this.isBDManager(user);
     const scope = {};
 
-    // Scoping: BD department staff, admins and managers can view company client directory.
-    // Non-BD employees only see clients they own or are shared on.
-    if (!isBDStaffMember || query.owner === 'me' || query.scope === 'my') {
+    // Scoping: BD Heads/Managers and Admins view department/company clients;
+    // regular BD employees only view clients they own, created, or are shared on.
+    if (!isMgr || query.owner === 'me' || query.scope === 'my') {
+      const uid = this.userObjectId(user);
       scope.$or = [
-        { owner: new mongoose.Types.ObjectId(user.userId) },
-        { sharedWith: new mongoose.Types.ObjectId(user.userId) },
+        { owner: uid },
+        { sharedWith: uid },
+        { createdBy: uid },
       ];
+    } else if (query.owner === 'unassigned') {
+      scope.owner = null;
     } else if (query.owner && query.owner !== 'all' && mongoose.Types.ObjectId.isValid(query.owner)) {
       scope.owner = new mongoose.Types.ObjectId(query.owner);
     }
@@ -4834,7 +5521,7 @@ export class BDService {
     const endOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
     const thirtyDaysFromNow = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
 
-    const baseScope = (!isBDStaffMember || query.scope === 'my' || query.owner === 'me')
+    const baseScope = (!isMgr || query.scope === 'my' || query.owner === 'me')
       ? { $or: [{ owner: new mongoose.Types.ObjectId(user.userId) }, { sharedWith: new mongoose.Types.ObjectId(user.userId) }] }
       : {};
 
@@ -5055,10 +5742,13 @@ export class BDService {
       .populate('sharedWith', 'firstName lastName email')
       .populate('sourceLead');
     if (!client) throw createNotFoundError('Client not found');
+    if (!this.canAccessOwnedDoc(client, user)) {
+      throw createForbiddenError('Access denied: you do not have permission to view this client');
+    }
 
     const leadRef = client.sourceLead?._id || client.sourceLead;
 
-    const [deals, projects, invoices, proposals, activities, meetings, handovers] = await Promise.all([
+    const [deals, projects, invoices, proposals, activities, meetings, handovers, tasks] = await Promise.all([
       Deal.find({ client: id })
         .sort({ createdAt: -1 })
         .populate('owner', 'firstName lastName email')
@@ -5090,6 +5780,9 @@ export class BDService {
         .populate('deal', 'dealId finalValue title')
         .populate('bdOwner', 'firstName lastName email')
         .populate('reviewedBy', 'firstName lastName email'),
+      Task.find({ clientId: id, isArchived: { $ne: true } })
+        .populate('assignedTo', 'firstName lastName email department')
+        .sort({ createdAt: -1 }),
     ]);
 
     const totalBilled = invoices.reduce((sum, inv) => sum + (inv.total || 0), 0);
@@ -5120,6 +5813,9 @@ export class BDService {
       activities,
       meetings,
       handovers,
+      tasks,
+      attachments: clientObj.attachments || [],
+      ownershipHistory: clientObj.ownershipHistory || [],
       financeSummary: {
         totalBilled,
         paid: totalPaid,
@@ -5152,9 +5848,12 @@ export class BDService {
 
     const count = await Client.countDocuments();
     const clientCode = `CL-${1000 + count + 1}`;
-    const owner = (this.isPrivileged(user) && data.owner && mongoose.Types.ObjectId.isValid(data.owner))
-      ? data.owner
-      : user.userId;
+    const wantsUnassigned = data.owner === 'unassigned' || data.owner === null;
+    const owner = (this.isBDManager(user) && wantsUnassigned)
+      ? null
+      : (this.isBDManager(user) && data.owner && mongoose.Types.ObjectId.isValid(data.owner))
+        ? data.owner
+        : user.userId;
 
     const userName = `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.email;
 
@@ -5213,7 +5912,7 @@ export class BDService {
       await Activity.create({
         type: 'Follow-up',
         client: client._id,
-        user: owner,
+        user: owner || user.userId,
         userName,
         title: `Follow-up: ${client.company}`,
         notes: data.notes || 'Initial follow-up scheduled on client onboarding',
@@ -5243,6 +5942,9 @@ export class BDService {
     if (!mongoose.Types.ObjectId.isValid(id)) throw createValidationError('Invalid client ID');
     const client = await Client.findById(id);
     if (!client) throw createNotFoundError('Client not found');
+    if (!this.canAccessOwnedDoc(client, user)) {
+      throw createForbiddenError('Access denied: you do not have permission to update this client');
+    }
 
     const userName = `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.email;
     const updatable = [
@@ -5295,6 +5997,9 @@ export class BDService {
 
     const client = await Client.findById(id);
     if (!client) throw createNotFoundError('Client not found');
+    if (!this.canAccessOwnedDoc(client, user)) {
+      throw createForbiddenError('Access denied: you do not have permission to update client status');
+    }
 
     const previousStatus = client.status;
     if (previousStatus === status) return client;
@@ -5323,26 +6028,66 @@ export class BDService {
     return Client.findById(id).populate('owner', 'firstName lastName email department');
   }
 
-  static async updateClientOwner(id, { ownerId, reason }, user) {
+  static async updateClientOwner(id, { ownerId, assigneeId, unassign, reason }, user) {
     if (!mongoose.Types.ObjectId.isValid(id)) throw createValidationError('Invalid client ID');
-    if (!ownerId || !mongoose.Types.ObjectId.isValid(ownerId)) throw createValidationError('Invalid new owner ID');
-
     if (!this.isBDManager(user)) {
-      throw createForbiddenError('Only BD Managers or Admins can reassign client owners');
+      throw createForbiddenError('Only BD Managers or Admins can assign, reassign, or unassign clients');
     }
 
-    const [client, newOwner] = await Promise.all([
-      Client.findById(id).populate('owner', 'firstName lastName email'),
-      User.findById(ownerId),
-    ]);
+    const rawTarget = ownerId !== undefined ? ownerId : assigneeId;
+    const isUnassign = Boolean(unassign) || rawTarget === null || rawTarget === '' || rawTarget === 'unassigned';
 
+    const client = await Client.findById(id).populate('owner', 'firstName lastName email');
     if (!client) throw createNotFoundError('Client not found');
-    if (!newOwner) throw createNotFoundError('New owner not found');
 
     const prevOwnerName = client.owner ? `${client.owner.firstName || ''} ${client.owner.lastName || ''}`.trim() || client.owner.email : 'Unassigned';
-    const newOwnerName = `${newOwner.firstName || ''} ${newOwner.lastName || ''}`.trim() || newOwner.email;
     const userName = `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.email;
 
+    if (isUnassign) {
+      client.ownershipHistory.push({
+        assignedBy: user.userId,
+        assignedByName: userName,
+        assignedTo: null,
+        assignedToName: 'Unassigned (Admin Queue)',
+        assignedAt: new Date(),
+        reason: reason || 'Moved to Unassigned Admin Queue',
+      });
+      client.owner = null;
+      client.history.push({
+        action: 'Owner Unassigned',
+        performedBy: user.userId,
+        performedByName: userName,
+        details: `Unassigned from ${prevOwnerName} and moved to Admin Queue. Reason: ${reason || 'N/A'}`,
+        timestamp: new Date(),
+      });
+      await client.save();
+
+      await Activity.create({
+        type: 'Assignment',
+        client: client._id,
+        user: user.userId,
+        userName,
+        title: 'Client Unassigned',
+        notes: `Moved to Unassigned Admin Queue from ${prevOwnerName}. Reason: ${reason || 'No reason provided'}`,
+      });
+
+      return Client.findById(id).populate('owner', 'firstName lastName email department');
+    }
+
+    if (!rawTarget || !mongoose.Types.ObjectId.isValid(rawTarget)) throw createValidationError('Invalid new owner ID');
+    const newOwner = await User.findById(rawTarget);
+    if (!newOwner) throw createNotFoundError('New owner not found');
+
+    const newOwnerName = `${newOwner.firstName || ''} ${newOwner.lastName || ''}`.trim() || newOwner.email;
+
+    client.ownershipHistory.push({
+      assignedBy: user.userId,
+      assignedByName: userName,
+      assignedTo: newOwner._id,
+      assignedToName: newOwnerName,
+      assignedAt: new Date(),
+      reason: reason || 'Workload reassignment',
+    });
     client.owner = newOwner._id;
     client.history.push({
       action: 'Owner Reassigned',
@@ -5373,6 +6118,211 @@ export class BDService {
     return Client.findById(id).populate('owner', 'firstName lastName email department');
   }
 
+  static async bulkUpdateClients({ ids = [], action, status, priority, health, ownerId, unassign, reason } = {}, user) {
+    if (!Array.isArray(ids) || ids.length === 0) throw createValidationError('Select at least one client');
+    const validIds = ids.filter((id) => mongoose.Types.ObjectId.isValid(id));
+    if (validIds.length === 0) throw createValidationError('No valid client IDs provided');
+
+    if (['assign', 'unassign', 'archive', 'delete'].includes(action)) {
+      this.assertBDManager(user, 'Only BD Managers or Admins can perform this bulk client action');
+    }
+
+    const updated = [];
+    const failed = [];
+    for (const id of validIds) {
+      try {
+        if (action === 'assign' || action === 'unassign') {
+          await this.updateClientOwner(
+            id,
+            { ownerId: action === 'unassign' ? null : ownerId, unassign: action === 'unassign' || Boolean(unassign), reason },
+            user
+          );
+          updated.push(id);
+        } else if (action === 'status' && status) {
+          await this.updateClientStatus(id, { status, reason }, user);
+          updated.push(id);
+        } else if (action === 'priority' && priority) {
+          await this.updateClient(id, { priority }, user);
+          updated.push(id);
+        } else if (action === 'health' && health) {
+          await this.updateClientHealth(id, { health, reason }, user);
+          updated.push(id);
+        } else if (action === 'archive') {
+          await this.deleteClient(id, user, false);
+          updated.push(id);
+        } else if (action === 'delete') {
+          await this.deleteClient(id, user, true);
+          updated.push(id);
+        } else {
+          throw createValidationError('Unsupported bulk client action');
+        }
+      } catch (err) {
+        failed.push({ id, message: err.message });
+      }
+    }
+    return { updatedCount: updated.length, failedCount: failed.length, failed };
+  }
+
+  static async listClientTasks(clientId, user) {
+    if (!mongoose.Types.ObjectId.isValid(clientId)) throw createValidationError('Invalid client ID');
+    const client = await Client.findById(clientId).select('owner sharedWith createdBy company name');
+    if (!client) throw createNotFoundError('Client not found');
+    if (!this.canAccessOwnedDoc(client, user)) throw createForbiddenError('Access denied');
+    return Task.find({ clientId, isArchived: { $ne: true } })
+      .populate('assignedTo', 'firstName lastName email department')
+      .sort({ createdAt: -1 });
+  }
+
+  static async createClientTask(clientId, data = {}, user) {
+    if (!mongoose.Types.ObjectId.isValid(clientId)) throw createValidationError('Invalid client ID');
+    const client = await Client.findById(clientId);
+    if (!client) throw createNotFoundError('Client not found');
+    if (!this.canAccessOwnedDoc(client, user)) throw createForbiddenError('Access denied');
+    if (!String(data.title || '').trim()) throw createValidationError('Task title is required');
+
+    const userName = `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.email;
+    const assigneeId = data.assignedTo && mongoose.Types.ObjectId.isValid(data.assignedTo)
+      ? data.assignedTo
+      : (client.owner || user.userId);
+    let assigneeName = '';
+    if (assigneeId) {
+      const emp = await User.findById(assigneeId).select('firstName lastName email').lean();
+      if (emp) assigneeName = `${emp.firstName || ''} ${emp.lastName || ''}`.trim() || emp.email;
+    }
+
+    const count = await Task.countDocuments();
+    const task = await Task.create({
+      taskId: `TSK-${1000 + count + 1}`,
+      title: String(data.title).trim(),
+      description: data.description || '',
+      category: 'Client Management',
+      type: 'Client Task',
+      priority: ['Low', 'Medium', 'High', 'Critical', 'Urgent'].includes(data.priority) ? data.priority : 'Medium',
+      status: 'To Do',
+      dueDate: data.dueDate ? new Date(data.dueDate) : null,
+      assignedTo: assigneeId ? [assigneeId] : [],
+      assignedToName: assigneeName,
+      assignedBy: user.userId,
+      assignedByName: userName,
+      department: 'Business Development',
+      clientId: client._id,
+      clientName: client.company || client.name || client.clientCode,
+      createdBy: user.userId,
+    });
+
+    client.history.push({
+      action: 'Task Created',
+      performedBy: user.userId,
+      performedByName: userName,
+      details: `Task "${task.title}" created${assigneeName ? ` for ${assigneeName}` : ''}`,
+      timestamp: new Date(),
+    });
+    await client.save();
+
+    return Task.findById(task._id).populate('assignedTo', 'firstName lastName email department');
+  }
+
+  static async updateClientTaskStatus(clientId, taskId, status, user) {
+    if (!mongoose.Types.ObjectId.isValid(clientId) || !mongoose.Types.ObjectId.isValid(taskId)) {
+      throw createValidationError('Invalid ID provided');
+    }
+    const [client, task] = await Promise.all([Client.findById(clientId), Task.findOne({ _id: taskId, clientId })]);
+    if (!client || !task) throw createNotFoundError(!client ? 'Client not found' : 'Client task not found');
+    if (!this.canAccessOwnedDoc(client, user)) throw createForbiddenError('Access denied');
+    if (!['To Do', 'Pending', 'In Progress', 'In Review', 'Completed', 'Blocked', 'Cancelled'].includes(status)) {
+      throw createValidationError('Invalid task status');
+    }
+    task.status = status;
+    task.progress = status === 'Completed' ? 100 : (status === 'In Progress' ? 50 : 0);
+    await task.save();
+
+    const userName = `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.email;
+    client.history.push({
+      action: 'Task Updated',
+      performedBy: user.userId,
+      performedByName: userName,
+      details: `Task "${task.title}" marked as ${status}`,
+      timestamp: new Date(),
+    });
+    await client.save();
+
+    return Task.findById(task._id).populate('assignedTo', 'firstName lastName email department');
+  }
+
+  static async addClientAttachment(clientId, file, body = {}, user) {
+    if (!mongoose.Types.ObjectId.isValid(clientId)) throw createValidationError('Invalid client ID');
+    if (!file) throw createValidationError('Please select a file to upload');
+    const client = await Client.findById(clientId);
+    if (!client) throw createNotFoundError('Client not found');
+    if (!this.canAccessOwnedDoc(client, user)) throw createForbiddenError('Access denied');
+
+    const userName = `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.email;
+    client.attachments.push({
+      name: body.name || file.originalname,
+      storedName: file.filename,
+      mimeType: file.mimetype || 'application/octet-stream',
+      size: file.size || 0,
+      category: body.category || 'Contract / MSA',
+      uploadedBy: user.userId,
+      uploadedByName: userName,
+      uploadedAt: new Date(),
+    });
+
+    client.history.push({
+      action: 'Document Attached',
+      performedBy: user.userId,
+      performedByName: userName,
+      details: `Uploaded "${body.name || file.originalname}" (${body.category || 'Client Document'})`,
+      timestamp: new Date(),
+    });
+    await client.save();
+    return client.attachments;
+  }
+
+  static async getClientAttachment(clientId, attachmentId, user) {
+    if (!mongoose.Types.ObjectId.isValid(clientId) || !mongoose.Types.ObjectId.isValid(attachmentId)) {
+      throw createValidationError('Invalid ID');
+    }
+    const client = await Client.findById(clientId);
+    if (!client) throw createNotFoundError('Client not found');
+    if (!this.canAccessOwnedDoc(client, user)) throw createForbiddenError('Access denied');
+    const att = client.attachments.id(attachmentId);
+    if (!att) throw createNotFoundError('Attachment not found');
+    const safeName = path.basename(att.storedName || '');
+    const filePath = path.resolve('uploads/documents/clients', safeName);
+    if (!fs.existsSync(filePath)) throw createNotFoundError('Attachment file missing on server');
+    return { att, filePath };
+  }
+
+  static async deleteClientAttachment(clientId, attachmentId, user) {
+    if (!mongoose.Types.ObjectId.isValid(clientId) || !mongoose.Types.ObjectId.isValid(attachmentId)) {
+      throw createValidationError('Invalid ID');
+    }
+    const client = await Client.findById(clientId);
+    if (!client) throw createNotFoundError('Client not found');
+    if (!this.canAccessOwnedDoc(client, user)) throw createForbiddenError('Access denied');
+    const att = client.attachments.id(attachmentId);
+    if (!att) throw createNotFoundError('Attachment not found');
+    const fileName = att.name;
+    const safeName = path.basename(att.storedName || '');
+    const filePath = path.resolve('uploads/documents/clients', safeName);
+    if (fs.existsSync(filePath)) {
+      try { fs.unlinkSync(filePath); } catch { }
+    }
+    att.deleteOne();
+
+    const userName = `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.email;
+    client.history.push({
+      action: 'Document Removed',
+      performedBy: user.userId,
+      performedByName: userName,
+      details: `Removed document "${fileName}"`,
+      timestamp: new Date(),
+    });
+    await client.save();
+    return client.attachments;
+  }
+
   static async updateClientHealth(id, { health, reason }, user) {
     if (!mongoose.Types.ObjectId.isValid(id)) throw createValidationError('Invalid client ID');
     const allowed = ['Healthy', 'Attention', 'At Risk'];
@@ -5382,6 +6332,9 @@ export class BDService {
 
     const client = await Client.findById(id);
     if (!client) throw createNotFoundError('Client not found');
+    if (!this.canAccessOwnedDoc(client, user)) {
+      throw createForbiddenError('Access denied: you do not have permission to update client health');
+    }
 
     const prevHealth = client.health || 'Healthy';
     if (prevHealth === health) return client;
@@ -5549,6 +6502,9 @@ export class BDService {
 
     const client = await Client.findById(id);
     if (!client) throw createNotFoundError('Client not found');
+    if (!this.canAccessOwnedDoc(client, user)) {
+      throw createForbiddenError('Access denied: you do not have permission to manage contacts for this client');
+    }
 
     const newContact = {
       name: data.name || '',
@@ -5582,6 +6538,9 @@ export class BDService {
     if (!mongoose.Types.ObjectId.isValid(id)) throw createValidationError('Invalid client ID');
     const client = await Client.findById(id);
     if (!client) throw createNotFoundError('Client not found');
+    if (!this.canAccessOwnedDoc(client, user)) {
+      throw createForbiddenError('Access denied: you do not have permission to update client contacts');
+    }
 
     const contact = client.contacts.id(contactId);
     if (!contact) throw createNotFoundError('Contact not found');
@@ -5618,6 +6577,9 @@ export class BDService {
     if (!mongoose.Types.ObjectId.isValid(id)) throw createValidationError('Invalid client ID');
     const client = await Client.findById(id);
     if (!client) throw createNotFoundError('Client not found');
+    if (!this.canAccessOwnedDoc(client, user)) {
+      throw createForbiddenError('Access denied: you do not have permission to delete client contacts');
+    }
 
     const contact = client.contacts.id(contactId);
     const contactName = contact ? contact.name : 'Contact';
@@ -5643,6 +6605,9 @@ export class BDService {
 
     const client = await Client.findById(id);
     if (!client) throw createNotFoundError('Client not found');
+    if (!this.canAccessOwnedDoc(client, user)) {
+      throw createForbiddenError('Access denied: you do not have permission to add notes for this client');
+    }
 
     const userName = `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.email;
     const content = (data.content || data.note).trim();
@@ -5684,6 +6649,9 @@ export class BDService {
     if (!mongoose.Types.ObjectId.isValid(id)) throw createValidationError('Invalid client ID');
     const client = await Client.findById(id);
     if (!client) throw createNotFoundError('Client not found');
+    if (!this.canAccessOwnedDoc(client, user)) {
+      throw createForbiddenError('Access denied: you do not have permission to update notes for this client');
+    }
 
     const note = client.crmNotes?.id(noteId);
     if (!note) throw createNotFoundError('Note not found');
@@ -5701,6 +6669,9 @@ export class BDService {
     if (!mongoose.Types.ObjectId.isValid(id)) throw createValidationError('Invalid client ID');
     const client = await Client.findById(id);
     if (!client) throw createNotFoundError('Client not found');
+    if (!this.canAccessOwnedDoc(client, user)) {
+      throw createForbiddenError('Access denied: you do not have permission to delete notes for this client');
+    }
 
     client.crmNotes?.pull(noteId);
     await client.save();
@@ -5712,6 +6683,9 @@ export class BDService {
     if (!mongoose.Types.ObjectId.isValid(id)) throw createValidationError('Invalid client ID');
     const client = await Client.findById(id).populate('sourceLead');
     if (!client) throw createNotFoundError('Client not found');
+    if (!this.canAccessOwnedDoc(client, user)) {
+      throw createForbiddenError('Access denied: you do not have permission to view this client timeline');
+    }
 
     const leadId = client.sourceLead?._id || client.sourceLead;
 
@@ -6127,6 +7101,9 @@ export class BDService {
     const lead = await Lead.findById(leadId);
     if (!lead) {
       throw createNotFoundError('Lead record not found');
+    }
+    if (!this.canAccessOwnedDoc(lead, user)) {
+      throw createForbiddenError('Access denied: you do not have permission to convert this lead to a client');
     }
 
     // If already converted, return existing client
@@ -6692,6 +7669,9 @@ export class BDService {
     if (!mongoose.Types.ObjectId.isValid(id)) throw createValidationError('Invalid follow-up ID');
     const act = await Activity.findOne({ _id: id, isFollowUp: true });
     if (!act) throw createNotFoundError('Follow-up record not found');
+    if (!this.canAccessOwnedDoc(act, user)) {
+      throw createForbiddenError('Access denied: you do not have permission to update this follow-up');
+    }
 
     const updatable = ['title', 'notes', 'priority', 'purpose', 'type', 'followUpTime'];
     updatable.forEach((field) => {
@@ -6730,6 +7710,9 @@ export class BDService {
 
     if (!act) throw createNotFoundError('Activity record not found');
     if (!targetUser) throw createNotFoundError('Assigned employee not found');
+    if (!this.isBDManager(user) && String(act.user) !== String(user.userId)) {
+      throw createForbiddenError('Access denied: only BD Managers or the current owner can reassign this follow-up');
+    }
 
     const userName = `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.email;
     const targetName = `${targetUser.firstName || ''} ${targetUser.lastName || ''}`.trim() || targetUser.email;
@@ -6757,6 +7740,9 @@ export class BDService {
     if (!mongoose.Types.ObjectId.isValid(id)) throw createValidationError('Invalid follow-up ID');
     const act = await Activity.findOne({ _id: id, isFollowUp: true });
     if (!act) throw createNotFoundError('Follow-up record not found');
+    if (!this.canAccessOwnedDoc(act, user)) {
+      throw createForbiddenError('Access denied: you do not have permission to start this follow-up');
+    }
 
     act.status = 'In Progress';
     act.startedAt = new Date();
@@ -6772,6 +7758,9 @@ export class BDService {
 
     const act = await Activity.findOne({ _id: id, isFollowUp: true });
     if (!act) throw createNotFoundError('Follow-up record not found');
+    if (!this.canAccessOwnedDoc(act, user)) {
+      throw createForbiddenError('Access denied: you do not have permission to update this follow-up');
+    }
 
     const userName = `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.email;
 
@@ -6799,6 +7788,9 @@ export class BDService {
     if (!mongoose.Types.ObjectId.isValid(id)) throw createValidationError('Invalid follow-up ID');
     const act = await Activity.findById(id);
     if (!act) throw createNotFoundError('Activity record not found');
+    if (user?.userId && !this.canAccessOwnedDoc(act, user)) {
+      throw createForbiddenError('Access denied: you do not have permission to complete this activity');
+    }
 
     if (act.status === 'Completed' || act.followUpStatus === 'Completed') {
       throw createValidationError('This activity or follow-up is already completed');
@@ -6903,6 +7895,9 @@ export class BDService {
 
     const act = await Activity.findById(id);
     if (!act) throw createNotFoundError('Activity record not found');
+    if (user?.userId && !this.canAccessOwnedDoc(act, user)) {
+      throw createForbiddenError('Access denied: you do not have permission to reschedule this activity');
+    }
 
     if (act.status === 'Completed' || act.followUpStatus === 'Completed') {
       throw createValidationError('Cannot reschedule an activity or follow-up that is already completed');
@@ -6978,6 +7973,9 @@ export class BDService {
 
     const act = await Activity.findById(id);
     if (!act) throw createNotFoundError('Activity record not found');
+    if (user?.userId && !this.canAccessOwnedDoc(act, user)) {
+      throw createForbiddenError('Access denied: you do not have permission to cancel this activity');
+    }
 
     const userName = `${user?.firstName || ''} ${user?.lastName || ''}`.trim() || user?.email || 'User';
     const userId = user?.userId || user?._id || (mongoose.Types.ObjectId.isValid(user) ? user : null);
@@ -7012,6 +8010,9 @@ export class BDService {
     if (!mongoose.Types.ObjectId.isValid(id)) throw createValidationError('Invalid follow-up ID');
     const act = await Activity.findOne({ _id: id, isFollowUp: true });
     if (!act) throw createNotFoundError('Follow-up record not found');
+    if (!this.canAccessOwnedDoc(act, user)) {
+      throw createForbiddenError('Access denied: you do not have permission to reopen this follow-up');
+    }
 
     const userName = `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.email;
 
@@ -7032,6 +8033,9 @@ export class BDService {
     if (!mongoose.Types.ObjectId.isValid(id)) throw createValidationError('Invalid follow-up ID');
     const act = await Activity.findOne({ _id: id, isFollowUp: true });
     if (!act) throw createNotFoundError('Follow-up record not found');
+    if (!this.canAccessOwnedDoc(act, user)) {
+      throw createForbiddenError('Access denied: you do not have permission to delete this follow-up');
+    }
 
     if (permanent && this.isPrivileged(user)) {
       await Activity.deleteOne({ _id: id });
@@ -7044,6 +8048,7 @@ export class BDService {
   }
 
   static async bulkAssignFollowUps({ ids = [], assigneeId, reason }, user) {
+    if (!this.isBDManager(user)) throw createForbiddenError('Only BD Managers or Admins can bulk reassign follow-ups');
     if (!Array.isArray(ids) || ids.length === 0) throw createValidationError('Follow-up IDs are required');
     if (!assigneeId || !mongoose.Types.ObjectId.isValid(assigneeId)) throw createValidationError('Assignee ID is required');
 
@@ -7302,7 +8307,12 @@ export class BDService {
   // ── 12.5 CLIENT OPPORTUNITIES & STAGE LIFECYCLE ──────────────
   static async getClientOpportunities(clientId, user) {
     if (!mongoose.Types.ObjectId.isValid(clientId)) throw createValidationError('Invalid client ID');
-    const deals = await Deal.find({ client: clientId })
+    const client = await Client.findById(clientId).select('owner sharedWith createdBy').lean();
+    if (!client) throw createNotFoundError('Client not found');
+    if (!this.canAccessOwnedDoc(client, user)) {
+      throw createForbiddenError('Access denied: you do not have permission to view opportunities for this client');
+    }
+    const deals = await Deal.find({ client: clientId, isArchived: { $ne: true } })
       .populate('owner', 'firstName lastName email')
       .populate('proposal', 'proposalNumber title total status')
       .sort({ createdAt: -1 })
@@ -7316,6 +8326,9 @@ export class BDService {
 
     const client = await Client.findById(clientId);
     if (!client) throw createNotFoundError('Client not found');
+    if (!this.canAccessOwnedDoc(client, user)) {
+      throw createForbiddenError('Access denied: you do not have permission to add opportunities to this client');
+    }
 
     const count = await Deal.countDocuments();
     const dealId = `OPP-${new Date().getFullYear()}-${String(1001 + count).padStart(4, '0')}`;
@@ -7370,6 +8383,9 @@ export class BDService {
     if (!mongoose.Types.ObjectId.isValid(dealId)) throw createValidationError('Invalid opportunity/deal ID');
     const deal = await Deal.findById(dealId);
     if (!deal) throw createNotFoundError('Opportunity not found');
+    if (!this.canAccessOwnedDoc(deal, user)) {
+      throw createForbiddenError('Access denied: you do not have permission to update this opportunity');
+    }
 
     const userName = `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.email;
     const prevStage = deal.stage;
@@ -7485,6 +8501,9 @@ export class BDService {
 
     const client = await Client.findById(clientId);
     if (!client) throw createNotFoundError('Client not found');
+    if (!this.canAccessOwnedDoc(client, user)) {
+      throw createForbiddenError('Access denied: you do not have permission to modify client services');
+    }
 
     const newSub = {
       name: data.name.trim(),
@@ -7522,6 +8541,9 @@ export class BDService {
     if (!mongoose.Types.ObjectId.isValid(clientId)) throw createValidationError('Invalid client ID');
     const client = await Client.findById(clientId);
     if (!client) throw createNotFoundError('Client not found');
+    if (!this.canAccessOwnedDoc(client, user)) {
+      throw createForbiddenError('Access denied: you do not have permission to update client services');
+    }
 
     const sub = client.activeSubscriptions?.id(serviceId);
     if (!sub) throw createNotFoundError('Service subscription not found');
@@ -7544,6 +8566,9 @@ export class BDService {
     if (!mongoose.Types.ObjectId.isValid(clientId)) throw createValidationError('Invalid client ID');
     const client = await Client.findById(clientId);
     if (!client) throw createNotFoundError('Client not found');
+    if (!this.canAccessOwnedDoc(client, user)) {
+      throw createForbiddenError('Access denied: you do not have permission to delete client services');
+    }
 
     client.activeSubscriptions?.pull(serviceId);
     await client.save();
@@ -7552,8 +8577,7 @@ export class BDService {
 
   // ── 12.7 BUSINESS GROWTH ASSISTANT (AI & CONTEXTUAL STRATEGY) ─
   static async getClientRecommendationsOverview(user) {
-    const isStaff = this.isBDStaff(user);
-    const scope = isStaff ? {} : { $or: [{ owner: new mongoose.Types.ObjectId(user.userId) }, { sharedWith: new mongoose.Types.ObjectId(user.userId) }] };
+    const scope = this.clientScope(user);
 
     const clients = await Client.find(scope)
       .select('name company clientCode industry status health dealValue services lastContact nextFollowUp')
@@ -7568,6 +8592,10 @@ export class BDService {
   static async generateClientRecommendation(clientId, actionType = 'strategy', user) {
     if (!mongoose.Types.ObjectId.isValid(clientId)) throw createValidationError('Invalid client ID');
     const client = await Client.findById(clientId).populate('owner', 'firstName lastName email').lean();
+    if (!client) throw createNotFoundError('Client not found');
+    if (!this.canAccessOwnedDoc(client, user)) {
+      throw createForbiddenError('Access denied: you do not have permission to view recommendations for this client');
+    }
     if (!client) throw createNotFoundError('Client not found');
 
     const [deals, proposals, activities] = await Promise.all([
@@ -7763,93 +8791,35 @@ export class BDService {
 
 
   // ─────────────────────────────────────────────────────────────
-  // DELETE LEAD (hard delete, removes from Atlas)
+  // DELETE LEAD
   // ─────────────────────────────────────────────────────────────
   static async deleteLead(id, user) {
     if (!mongoose.Types.ObjectId.isValid(id)) throw createValidationError('Invalid lead ID');
     const lead = await Lead.findById(id);
     if (!lead) throw createNotFoundError('Lead not found');
+    const uid = String(user?.userId || user?._id || '');
+    if (!this.isBDManager(user) && String(lead.createdBy) !== uid && String(lead.owner) !== uid) {
+      throw createForbiddenError('Access denied: only lead owner or BD Head/Admin can delete this lead');
+    }
     await Lead.findByIdAndDelete(id);
     return { deleted: true, leadId: id, leadCode: lead.leadCode };
   }
-
-
-
-  // ─────────────────────────────────────────────────────────────
-  // UPDATE MEETING
-  // ─────────────────────────────────────────────────────────────
-  static async updateMeeting(id, data, user) {
-    if (!mongoose.Types.ObjectId.isValid(id)) throw createValidationError('Invalid meeting ID');
-    const meeting = await CalendarEvent.findById(id);
-    if (!meeting) throw createNotFoundError('Meeting not found');
-    const updatable = ['title', 'description', 'startAt', 'endAt', 'location', 'meetingLink', 'status', 'notes', 'meetingType', 'agenda', 'outcome', 'nextAction'];
-    updatable.forEach((f) => { if (data[f] !== undefined) meeting[f] = data[f]; });
-    await meeting.save();
-    return CalendarEvent.findById(id)
-      .populate('lead', 'name company email phone leadCode')
-      .populate('client', 'name company email phone')
-      .populate('assignedTo', 'firstName lastName email')
-      .populate('createdBy', 'firstName lastName email');
-  }
-
-  // ─────────────────────────────────────────────────────────────
-  // DELETE MEETING
-  // ─────────────────────────────────────────────────────────────
-  static async deleteMeeting(id, user) {
-    if (!mongoose.Types.ObjectId.isValid(id)) throw createValidationError('Invalid meeting ID');
-    const meeting = await CalendarEvent.findById(id);
-    if (!meeting) throw createNotFoundError('Meeting not found');
-    const userName = `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.email;
-    await CalendarEvent.findByIdAndDelete(id);
-    await Activity.create({ type: 'Note', user: user.userId, userName, title: `Meeting Deleted: ${meeting.title}`, notes: `Meeting cancelled and removed by ${userName}` });
-    return { deleted: true, meetingId: id };
-  }
-
-
-  // ─────────────────────────────────────────────────────────────
-  // GET HANDOVER DETAILS
-  // ─────────────────────────────────────────────────────────────
-  static async getHandover(id, user) {
-    if (!mongoose.Types.ObjectId.isValid(id)) throw createValidationError('Invalid handover ID');
-    const handover = await Handover.findById(id)
-      .populate('deal', 'dealId finalValue title services paymentTerms')
-      .populate('client', 'name company email phone address gstin')
-      .populate('lead', 'leadCode name company requirement')
-      .populate('proposal', 'proposalNumber title total')
-      .populate('bdOwner', 'firstName lastName email department')
-      .populate('reviewedBy', 'firstName lastName email');
-    if (!handover) throw createNotFoundError('Handover not found');
-    return handover;
-  }
-
-  // ─────────────────────────────────────────────────────────────
-  // UPDATE HANDOVER (pre-review edits only)
-  // ─────────────────────────────────────────────────────────────
-  static async updateHandover(id, data, user) {
-    if (!mongoose.Types.ObjectId.isValid(id)) throw createValidationError('Invalid handover ID');
-    const handover = await Handover.findById(id);
-    if (!handover) throw createNotFoundError('Handover not found');
-    if (!['Draft', 'Changes Requested'].includes(handover.status)) {
-      throw createValidationError('Only Draft or Changes Requested handovers can be edited');
-    }
-    const updatable = ['projectName', 'finalAmount', 'scopeOfWork', 'requirements',
-      'deliverables', 'timeline', 'startDate', 'targetDeliveryDate',
-      'paymentTerms', 'specialCommitments', 'bdNotes', 'status'];
-    updatable.forEach((f) => { if (data[f] !== undefined) handover[f] = data[f]; });
-    await handover.save();
-    return Handover.findById(id).populate('deal', 'dealId finalValue title').populate('client', 'name company email');
-  }
-
 
   // ─────────────────────────────────────────────────────────────
   // UPDATE SERVICE CATALOG ITEM
   // ─────────────────────────────────────────────────────────────
   static async updateService(id, data, user) {
+    this.assertBDManager(user, 'Only Business Development Head/Manager or Admin can update catalog services');
     if (!mongoose.Types.ObjectId.isValid(id)) throw createValidationError('Invalid service ID');
     const service = await ServiceCatalog.findById(id);
     if (!service) throw createNotFoundError('Service not found');
-    const updatable = ['name', 'category', 'tier', 'description', 'basePrice', 'billingUnit', 'features', 'isActive'];
+    const updatable = ['name', 'category', 'tier', 'description', 'basePrice', 'billingUnit', 'isActive'];
     updatable.forEach((f) => { if (data[f] !== undefined) service[f] = data[f]; });
+    if (data.features !== undefined) {
+      service.features = Array.isArray(data.features)
+        ? data.features
+        : String(data.features).split(',').map((f) => f.trim()).filter(Boolean);
+    }
     await service.save();
     return service;
   }
@@ -7858,6 +8828,7 @@ export class BDService {
   // DELETE SERVICE
   // ─────────────────────────────────────────────────────────────
   static async deleteService(id, user) {
+    this.assertBDManager(user, 'Only Business Development Head/Manager or Admin can remove catalog services');
     if (!mongoose.Types.ObjectId.isValid(id)) throw createValidationError('Invalid service ID');
     const service = await ServiceCatalog.findById(id);
     if (!service) throw createNotFoundError('Service not found');
@@ -7940,13 +8911,13 @@ export class BDService {
     const uid = new mongoose.Types.ObjectId(user.userId);
 
     let baseLeadScope = isManager ? {} : { $or: [{ owner: uid }, { sharedWith: uid }, { createdBy: uid }] };
-    let baseDealScope = isManager ? {} : { owner: uid };
-    let baseActScope = isManager ? {} : { user: uid };
+    let baseDealScope = isManager ? {} : { $or: [{ owner: uid }, { sharedWith: uid }, { createdBy: uid }] };
+    let baseActScope = isManager ? {} : { $or: [{ user: uid }, { secondaryAssignee: uid }, { createdBy: uid }] };
 
     if (query.owner && query.owner !== 'all') {
       try {
         const ownerObjId = new mongoose.Types.ObjectId(query.owner);
-        if (isManager || query.owner === user.userId) {
+        if (isManager || String(query.owner) === String(user.userId)) {
           baseLeadScope = { ...baseLeadScope, owner: ownerObjId };
           baseDealScope = { ...baseDealScope, owner: ownerObjId };
           baseActScope = { ...baseActScope, user: ownerObjId };
@@ -8779,698 +9750,104 @@ export class BDService {
   }
 
 
-  // ── COMMERCIAL HANDOVER METHODS ───────────────────────────────────────────
-  static async getHandoverMetrics(query, user) {
-    const filter = { isArchived: { $ne: true } };
-    const [
-      totalHandovers,
-      drafts,
-      pendingReview,
-      changesRequested,
-      accepted,
-      valueAgg,
-      liveProjectsCount,
-      liveInvoicesCount,
-    ] = await Promise.all([
-      Handover.countDocuments(filter),
-      Handover.countDocuments({ ...filter, status: 'Draft' }),
-      Handover.countDocuments({ ...filter, status: { $in: ['Submitted', 'Under Review'] } }),
-      Handover.countDocuments({ ...filter, status: 'Changes Requested' }),
-      Handover.countDocuments({ ...filter, status: 'Accepted' }),
-      Handover.aggregate([
-        { $match: filter },
-        { $group: { _id: null, totalValue: { $sum: '$finalAmount' } } },
-      ]),
-      Handover.countDocuments({ ...filter, project: { $ne: null } }),
-      Handover.countDocuments({ ...filter, invoice: { $ne: null } }),
-    ]);
-
-    const totalCommercialValue = valueAgg[0]?.totalValue || 0;
-
-    return {
-      totalHandovers,
-      drafts,
-      pendingReview,
-      changesRequested,
-      accepted,
-      totalCommercialValue,
-      liveProjectsCount,
-      liveInvoicesCount,
-    };
-  }
-
-  static async getHandoverEligibleDeals(user) {
-    // Find all Won deals (or stage Closed Won / status Won)
-    const wonDeals = await Deal.find({
-      $or: [
-        { stage: 'Won' },
-        { status: 'Won' },
-      ],
-      isArchived: { $ne: true },
-    })
-      .populate('client', 'name company email phone gstin address city')
-      .populate('lead', 'requirement notes contactPerson')
-      .populate('proposal', 'proposalNumber title totalAmount scopeOfWork terms')
-      .populate('owner', 'firstName lastName email')
-      .sort({ updatedAt: -1 })
-      .lean();
-
-    // Check existing active handovers to flag deals that already have handovers
-    const existingHandovers = await Handover.find({
-      isArchived: { $ne: true },
-      status: { $nin: ['Rejected', 'Archived'] },
-    }).select('deal handoverId status projectName').lean();
-
-    const handoverMap = new Map();
-    existingHandovers.forEach((h) => {
-      if (h.deal) {
-        handoverMap.set(String(h.deal), h);
-      }
-    });
-
-    const eligibleDeals = wonDeals.map((deal) => {
-      const activeHandover = handoverMap.get(String(deal._id));
-      return {
-        ...deal,
-        hasActiveHandover: Boolean(activeHandover),
-        existingHandoverId: activeHandover?.handoverId || null,
-        existingHandoverStatus: activeHandover?.status || null,
-      };
-    });
-
-    return eligibleDeals;
-  }
-
-  static async listHandovers(query, user) {
-    const { status, search, startDate, endDate, page = 1, limit = 20, sort = '-createdAt' } = query;
-    const filter = { isArchived: { $ne: true } };
-
-    if (status && status !== 'all' && status !== 'All') {
-      if (status === 'Pending Review' || status === 'pending_review') {
-        filter.status = { $in: ['Submitted', 'Under Review'] };
-      } else {
-        filter.status = status;
-      }
-    }
-
-    if (startDate || endDate) {
-      filter.createdAt = {};
-      if (startDate) filter.createdAt.$gte = new Date(startDate);
-      if (endDate) {
-        const end = new Date(endDate);
-        end.setHours(23, 59, 59, 999);
-        filter.createdAt.$lte = end;
-      }
-    }
-
-    let dealsMatchingSearch = [];
-    let clientsMatchingSearch = [];
-    if (search && search.trim()) {
-      const q = search.trim();
-      const regex = new RegExp(q, 'i');
-
-      const [matchingDeals, matchingClients] = await Promise.all([
-        Deal.find({ $or: [{ dealId: regex }, { title: regex }] }).select('_id'),
-        Client.find({ $or: [{ name: regex }, { company: regex }] }).select('_id'),
-      ]);
-
-      dealsMatchingSearch = matchingDeals.map((d) => d._id);
-      clientsMatchingSearch = matchingClients.map((c) => c._id);
-
-      filter.$or = [
-        { handoverId: regex },
-        { projectName: regex },
-        { projectManagerName: regex },
-        { financeOwnerName: regex },
-        { deal: { $in: dealsMatchingSearch } },
-        { client: { $in: clientsMatchingSearch } },
-      ];
-    }
-
-    const pageNum = Math.max(1, parseInt(page, 10) || 1);
-    const limitNum = Math.max(1, Math.min(100, parseInt(limit, 10) || 20));
-    const skip = (pageNum - 1) * limitNum;
-
-    const [total, handovers] = await Promise.all([
-      Handover.countDocuments(filter),
-      Handover.find(filter)
-        .populate('deal', 'dealId title finalValue value stage')
-        .populate('client', 'name company email phone gstin address')
-        .populate('projectManager', 'firstName lastName email')
-        .populate('financeOwner', 'firstName lastName email')
-        .populate('bdOwner', 'firstName lastName email')
-        .populate('project', 'name category status')
-        .populate('invoice', 'invoiceNumber total amount status')
-        .sort(sort)
-        .skip(skip)
-        .limit(limitNum)
-        .lean(),
-    ]);
-
-    return {
-      handovers,
-      total,
-      page: pageNum,
-      totalPages: Math.ceil(total / limitNum) || 1,
-    };
-  }
-
-  static async getHandover(id, user) {
-    if (!mongoose.Types.ObjectId.isValid(id)) throw createValidationError('Invalid Handover ID');
-
-    const handover = await Handover.findById(id)
-      .populate('deal')
-      .populate('client')
-      .populate('lead')
-      .populate('proposal')
-      .populate('projectManager', 'firstName lastName email designation department')
-      .populate('financeOwner', 'firstName lastName email designation department')
-      .populate('bdOwner', 'firstName lastName email designation department')
-      .populate('project')
-      .populate('invoice')
-      .populate('history.performedBy', 'firstName lastName email')
-      .lean();
-
-    if (!handover || handover.isArchived) throw createNotFoundError('Commercial handover not found');
-    return handover;
-  }
-
-  static async createHandover(data, user) {
-    if (!data.dealId && !data.deal) throw createValidationError('Deal reference is required');
-    const dealId = data.dealId || data.deal;
-
-    const deal = await Deal.findById(dealId).populate('client').populate('lead').populate('proposal');
-    if (!deal) throw createNotFoundError('Referenced Won Deal not found');
-
-    // Prevent duplicate active handovers for this deal
-    const existing = await Handover.findOne({
-      deal: deal._id,
-      isArchived: { $ne: true },
-      status: { $nin: ['Rejected', 'Archived'] },
-    });
-    if (existing) {
-      throw createValidationError(`An active commercial handover (${existing.handoverId}) already exists for this deal.`);
-    }
-
-    const userId = user.userId || user._id;
-    const userName = `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.name || user.email || 'BD Team';
-
-    const count = await Handover.countDocuments();
-    const currentYear = new Date().getFullYear();
-    const handoverId = `HO-${currentYear}-${String(count + 1).padStart(4, '0')}`;
-
-    const isSubmitting = data.isSubmit || data.status === 'Submitted';
-    const initialStatus = isSubmitting ? 'Submitted' : (data.status || 'Draft');
-
-    // Resolve PM Name and Finance Owner Name if IDs provided
-    let pmName = data.projectManagerName || '';
-    if (data.projectManager && mongoose.Types.ObjectId.isValid(data.projectManager)) {
-      const pmUser = await User.findById(data.projectManager).select('firstName lastName name');
-      if (pmUser) pmName = `${pmUser.firstName || ''} ${pmUser.lastName || ''}`.trim() || pmUser.name;
-    }
-
-    let finName = data.financeOwnerName || '';
-    if (data.financeOwner && mongoose.Types.ObjectId.isValid(data.financeOwner)) {
-      const finUser = await User.findById(data.financeOwner).select('firstName lastName name');
-      if (finUser) finName = `${finUser.firstName || ''} ${finUser.lastName || ''}`.trim() || finUser.name;
-    }
-
-    const handover = new Handover({
-      handoverId,
-      deal: deal._id,
-      client: deal.client?._id || data.client || deal.client,
-      lead: deal.lead?._id || data.lead || null,
-      proposal: deal.proposal?._id || data.proposal || null,
-      projectName: data.projectName || `${deal.client?.company || deal.client?.name || 'Client'} - Project Execution`,
-      finalAmount: Number(data.finalAmount || data.finalValue || deal.finalValue || deal.value || 0),
-      currency: data.currency || deal.currency || 'INR',
-      scopeOfWork: data.scopeOfWork || deal.lead?.requirement || '',
-      requirements: data.requirements || '',
-      deliverables: data.deliverables || '',
-      timeline: data.timeline || '',
-      startDate: data.startDate ? new Date(data.startDate) : null,
-      targetDeliveryDate: data.targetDeliveryDate ? new Date(data.targetDeliveryDate) : null,
-      paymentTerms: data.paymentTerms || deal.paymentTerms || '50% Advance, 50% on Delivery',
-      specialCommitments: data.specialCommitments || '',
-      bdNotes: data.bdNotes || data.internalNotes || '',
-      bdOwner: userId,
-      bdOwnerName: userName,
-      projectManager: data.projectManager || null,
-      projectManagerName: pmName,
-      financeOwner: data.financeOwner || null,
-      financeOwnerName: finName,
-      submittedAt: isSubmitting ? new Date() : null,
-      advancePayment: Number(data.advancePayment || 0),
-      poNumber: data.poNumber || '',
-      dependencies: data.dependencies || '',
-      risks: data.risks || '',
-      exclusions: data.exclusions || '',
-      clientBillingDetails: data.clientBillingDetails || '',
-      invoicePrerequisites: data.invoicePrerequisites || '',
-      billingMilestones: data.billingMilestones || '',
-      readinessChecklist: data.readinessChecklist || {
-        commercialScopeConfirmed: Boolean(data.scopeOfWork),
-        deliverablesDocumented: Boolean(data.deliverables),
-        proposalVerified: Boolean(deal.proposal),
-        projectOwnerAssigned: Boolean(data.projectManager),
-        financeOwnerAssigned: Boolean(data.financeOwner),
-        paymentTermsConfirmed: Boolean(data.paymentTerms),
-        billingInfoVerified: Boolean(data.clientBillingDetails || deal.client?.gstin),
-        documentsAttached: false,
-        risksRecorded: Boolean(data.risks),
-      },
-      status: initialStatus,
-      history: [
-        {
-          action: isSubmitting ? 'Submitted Handover' : 'Created Draft',
-          fromStatus: '',
-          toStatus: initialStatus,
-          performedBy: userId,
-          performedByName: userName,
-          note: isSubmitting ? 'Handover created and submitted for PM/Finance review' : 'Handover draft created',
-          timestamp: new Date(),
-        },
-      ],
-    });
-
-    await handover.save();
-
-    // Mark deal as In Handover
-    await Deal.findByIdAndUpdate(deal._id, { $set: { status: 'In Handover' } });
-
-    return handover;
-  }
-
-  static async updateHandover(id, data, user) {
-    if (!mongoose.Types.ObjectId.isValid(id)) throw createValidationError('Invalid Handover ID');
-    const handover = await Handover.findById(id);
-    if (!handover || handover.isArchived) throw createNotFoundError('Handover not found');
-
-    const userId = user.userId || user._id;
-    const userName = `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.name || user.email || 'User';
-
-    const isSubmitting = data.isSubmit === true;
-    const prevStatus = handover.status;
-    let nextStatus = prevStatus;
-
-    if (isSubmitting && prevStatus === 'Draft') {
-      nextStatus = 'Submitted';
-      handover.submittedAt = new Date();
-    }
-
-    if (data.projectName) handover.projectName = data.projectName;
-    if (data.finalAmount !== undefined) handover.finalAmount = Number(data.finalAmount);
-    if (data.currency) handover.currency = data.currency;
-    if (data.scopeOfWork !== undefined) handover.scopeOfWork = data.scopeOfWork;
-    if (data.deliverables !== undefined) handover.deliverables = data.deliverables;
-    if (data.requirements !== undefined) handover.requirements = data.requirements;
-    if (data.timeline !== undefined) handover.timeline = data.timeline;
-    if (data.startDate !== undefined) handover.startDate = data.startDate ? new Date(data.startDate) : null;
-    if (data.targetDeliveryDate !== undefined) handover.targetDeliveryDate = data.targetDeliveryDate ? new Date(data.targetDeliveryDate) : null;
-    if (data.paymentTerms !== undefined) handover.paymentTerms = data.paymentTerms;
-    if (data.specialCommitments !== undefined) handover.specialCommitments = data.specialCommitments;
-    if (data.bdNotes !== undefined) handover.bdNotes = data.bdNotes;
-    if (data.advancePayment !== undefined) handover.advancePayment = Number(data.advancePayment);
-    if (data.poNumber !== undefined) handover.poNumber = data.poNumber;
-    if (data.dependencies !== undefined) handover.dependencies = data.dependencies;
-    if (data.risks !== undefined) handover.risks = data.risks;
-    if (data.exclusions !== undefined) handover.exclusions = data.exclusions;
-    if (data.clientBillingDetails !== undefined) handover.clientBillingDetails = data.clientBillingDetails;
-    if (data.invoicePrerequisites !== undefined) handover.invoicePrerequisites = data.invoicePrerequisites;
-    if (data.billingMilestones !== undefined) handover.billingMilestones = data.billingMilestones;
-
-    if (data.projectManager !== undefined) {
-      handover.projectManager = data.projectManager || null;
-      if (data.projectManager && mongoose.Types.ObjectId.isValid(data.projectManager)) {
-        const pmUser = await User.findById(data.projectManager).select('firstName lastName name');
-        handover.projectManagerName = pmUser ? `${pmUser.firstName || ''} ${pmUser.lastName || ''}`.trim() || pmUser.name : '';
-      }
-    }
-
-    if (data.financeOwner !== undefined) {
-      handover.financeOwner = data.financeOwner || null;
-      if (data.financeOwner && mongoose.Types.ObjectId.isValid(data.financeOwner)) {
-        const finUser = await User.findById(data.financeOwner).select('firstName lastName name');
-        handover.financeOwnerName = finUser ? `${finUser.firstName || ''} ${finUser.lastName || ''}`.trim() || finUser.name : '';
-      }
-    }
-
-    if (data.readinessChecklist) {
-      handover.readinessChecklist = {
-        ...handover.readinessChecklist?.toObject(),
-        ...data.readinessChecklist,
-      };
-    }
-
-    if (nextStatus !== prevStatus) {
-      handover.status = nextStatus;
-      handover.history.push({
-        action: 'Submitted Handover',
-        fromStatus: prevStatus,
-        toStatus: nextStatus,
-        performedBy: userId,
-        performedByName: userName,
-        note: data.notes || 'Handover submitted for review',
-        timestamp: new Date(),
-      });
-    } else {
-      handover.history.push({
-        action: 'Updated Handover',
-        fromStatus: prevStatus,
-        toStatus: prevStatus,
-        performedBy: userId,
-        performedByName: userName,
-        note: data.notes || 'Handover details updated',
-        timestamp: new Date(),
-      });
-    }
-
-    await handover.save();
-    return handover;
-  }
-
-  static async updateHandoverStatus(id, data, user) {
-    if (!mongoose.Types.ObjectId.isValid(id)) throw createValidationError('Invalid Handover ID');
-    const handover = await Handover.findById(id);
-    if (!handover || handover.isArchived) throw createNotFoundError('Handover not found');
-
-    const { status: targetStatus, note, reason } = data;
-    if (!targetStatus) throw createValidationError('Target status is required');
-
-    const validTransitions = {
-      Draft: ['Submitted', 'Archived'],
-      Submitted: ['Under Review', 'Changes Requested', 'Accepted', 'Rejected'],
-      'Under Review': ['Accepted', 'Changes Requested', 'Rejected'],
-      'Changes Requested': ['Submitted', 'Resubmitted', 'Draft'],
-      Resubmitted: ['Under Review', 'Accepted', 'Changes Requested'],
-      Accepted: ['Completed', 'Archived'],
-      Rejected: ['Draft', 'Archived'],
-    };
-
-    const allowed = validTransitions[handover.status] || [];
-    if (!allowed.includes(targetStatus)) {
-      throw createValidationError(`Cannot transition handover from "${handover.status}" to "${targetStatus}". Allowed: ${allowed.join(', ')}`);
-    }
-
-    if (targetStatus === 'Changes Requested' && !note?.trim() && !reason?.trim()) {
-      throw createValidationError('A note or reason is required when requesting changes.');
-    }
-
-    const userId = user.userId || user._id;
-    const userName = `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.name || user.email || 'User';
-    const prevStatus = handover.status;
-    handover.status = targetStatus;
-
-    if (targetStatus === 'Submitted' || targetStatus === 'Resubmitted') {
-      handover.submittedAt = new Date();
-    }
-
-    if (targetStatus === 'Accepted') {
-      handover.reviewedBy = userId;
-      handover.reviewedByName = userName;
-      handover.reviewedAt = new Date();
-      handover.reviewNotes = note || reason || 'Accepted and integrated';
-
-      // Auto create Project & Invoice if not created yet
-      await this.integrateAcceptedHandover(handover, user);
-    }
-
-    handover.history.push({
-      action: `Status changed to ${targetStatus}`,
-      fromStatus: prevStatus,
-      toStatus: targetStatus,
-      performedBy: userId,
-      performedByName: userName,
-      note: note || reason || `Status updated to ${targetStatus}`,
-      timestamp: new Date(),
-    });
-
-    await handover.save();
-    return handover;
-  }
-
-  static async reviewHandover(id, data, user) {
-    if (!mongoose.Types.ObjectId.isValid(id)) throw createValidationError('Invalid Handover ID');
-    const handover = await Handover.findById(id);
-    if (!handover || handover.isArchived) throw createNotFoundError('Handover not found');
-
-    const { status: targetStatus, reviewNotes, note, reason } = data;
-    const finalNote = reviewNotes || note || reason || '';
-
-    if (!targetStatus) throw createValidationError('Review action status is required');
-    if (targetStatus === 'Changes Requested' && !finalNote.trim()) {
-      throw createValidationError('Detailed feedback is required when requesting changes.');
-    }
-
-    const userId = user.userId || user._id;
-    const userName = `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.name || user.email || 'Reviewer';
-    const prevStatus = handover.status;
-
-    handover.status = targetStatus;
-    handover.reviewNotes = finalNote;
-    handover.reviewedBy = userId;
-    handover.reviewedByName = userName;
-    handover.reviewedAt = new Date();
-
-    if (targetStatus === 'Accepted') {
-      await this.integrateAcceptedHandover(handover, user);
-    }
-
-    handover.history.push({
-      action: `Review: ${targetStatus}`,
-      fromStatus: prevStatus,
-      toStatus: targetStatus,
-      performedBy: userId,
-      performedByName: userName,
-      note: finalNote || `Review performed: ${targetStatus}`,
-      timestamp: new Date(),
-    });
-
-    await handover.save();
-    return handover;
-  }
-
-  static async integrateAcceptedHandover(handover, user) {
-    const userId = user.userId || user._id;
-
-    // 1. Check or create Project
-    if (!handover.project) {
-      try {
-        const newProject = new Project({
-          name: handover.projectName || 'Commercial Handover Project',
-          description: handover.scopeOfWork || 'Automated project created from Commercial Handover',
-          category: 'Tech',
-          status: 'Active',
-          startDate: handover.startDate || new Date(),
-          dueDate: handover.targetDeliveryDate || new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
-          owner: handover.projectManager || userId,
-          clientId: handover.client || null,
-          department: 'PROJECT MANAGEMENT',
-          priority: 'High',
-          budget: Number(handover.finalAmount || 0),
-          actualCost: 0,
-        });
-        await newProject.save();
-        handover.project = newProject._id;
-      } catch (err) {
-        console.error('Failed to auto-create project from handover:', err);
-      }
-    }
-
-    // 2. Check or create Invoice
-    if (!handover.invoice) {
-      try {
-        const clientDoc = await Client.findById(handover.client).select('name company email phone gstin address');
-        const invCount = await Invoice.countDocuments();
-        const invoiceNumber = `INV-${new Date().getFullYear()}-${String(invCount + 1).padStart(4, '0')}`;
-
-        const subtotal = Number(handover.finalAmount || 0);
-        const cgst = Math.round(subtotal * 0.09);
-        const sgst = Math.round(subtotal * 0.09);
-        const totalTax = cgst + sgst;
-        const total = subtotal + totalTax;
-
-        const newInvoice = new Invoice({
-          user: handover.financeOwner || userId,
-          invoiceNumber,
-          clientName: clientDoc?.company || clientDoc?.name || handover.projectName,
-          client: handover.client || null,
-          project: handover.project || null,
-          proposal: handover.proposal || null,
-          mobileNo: clientDoc?.phone || '',
-          email: clientDoc?.email || '',
-          gstin: clientDoc?.gstin || '',
-          address: clientDoc?.address || '',
-          issueDate: new Date(),
-          dueDate: new Date(Date.now() + 15 * 24 * 60 * 60 * 1000),
-          amount: subtotal,
-          subtotal,
-          discount: 0,
-          taxType: 'GST',
-          cgst,
-          sgst,
-          totalTax,
-          total,
-          currency: handover.currency || 'INR',
-          status: 'Draft',
-          paymentTerms: handover.paymentTerms || '50% Advance, 50% on Delivery',
-          description: `Commercial Invoice for ${handover.projectName}`,
-          items: [
-            {
-              name: handover.projectName,
-              description: handover.scopeOfWork || 'Commercial Deliverables',
-              qty: 1,
-              unit: 'Package',
-              rate: subtotal,
-              discount: 0,
-              taxRate: 18,
-              taxAmount: totalTax,
-              amount: subtotal,
-            },
-          ],
-        });
-        await newInvoice.save();
-        handover.invoice = newInvoice._id;
-      } catch (err) {
-        console.error('Failed to auto-create invoice from handover:', err);
-      }
-    }
-  }
-
-  static async updateHandoverChecklist(id, data, user) {
-    if (!mongoose.Types.ObjectId.isValid(id)) throw createValidationError('Invalid Handover ID');
-    const handover = await Handover.findById(id);
-    if (!handover || handover.isArchived) throw createNotFoundError('Handover not found');
-
-    const userId = user.userId || user._id;
-    const userName = `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.name || user.email || 'User';
-
-    const currentChecklist = handover.readinessChecklist ? handover.readinessChecklist.toObject() : {};
-    const updatedChecklist = { ...currentChecklist, ...data };
-
-    handover.readinessChecklist = updatedChecklist;
-    handover.history.push({
-      action: 'Updated Readiness Checklist',
-      fromStatus: handover.status,
-      toStatus: handover.status,
-      performedBy: userId,
-      performedByName: userName,
-      note: 'Readiness checklist items updated',
-      timestamp: new Date(),
-    });
-
-    await handover.save();
-    return {
-      readinessChecklist: handover.readinessChecklist,
-      handover,
-    };
-  }
-
-  static async deleteHandover(id, user) {
-    if (!mongoose.Types.ObjectId.isValid(id)) throw createValidationError('Invalid Handover ID');
-    const handover = await Handover.findById(id);
-    if (!handover) throw createNotFoundError('Handover not found');
-
-    const userId = user.userId || user._id;
-    const userName = `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.name || user.email || 'User';
-
-    handover.isArchived = true;
-    handover.history.push({
-      action: 'Archived Handover',
-      fromStatus: handover.status,
-      toStatus: 'Archived',
-      performedBy: userId,
-      performedByName: userName,
-      note: 'Handover archived',
-      timestamp: new Date(),
-    });
-
-    await handover.save();
-    return { success: true, message: 'Handover archived successfully' };
-  }
-
   // ─────────────────────────────────────────────────────────────
-  // 13. LEADS AI ASSISTANT & CLIENT AI INSIGHTS ENDPOINTS
+  // LEADS AI INTELLIGENCE & RECOMMENDATIONS (REAL MONGODB DATA)
   // ─────────────────────────────────────────────────────────────
-  static scoreLeadForAI(lead, now = new Date()) {
-    const refContact = lead.lastContact || lead.updatedAt || lead.createdAt;
-    const daysSinceContact = refContact
-      ? Math.max(0, Math.floor((now - new Date(refContact).getTime()) / (1000 * 60 * 60 * 24)))
+  static computeLeadAIScore(lead, activities = []) {
+    let score = 40;
+    const priority = String(lead.priority || 'Medium');
+    if (priority === 'Urgent') score += 25;
+    else if (priority === 'High') score += 18;
+    else if (priority === 'Medium') score += 8;
+
+    const status = String(lead.status || 'New');
+    if (status === 'Negotiation') score += 25;
+    else if (status === 'Proposal' || status === 'Quotation') score += 20;
+    else if (status === 'Meeting') score += 15;
+    else if (status === 'Qualified') score += 12;
+    else if (status === 'Contacted') score += 6;
+
+    if (Number(lead.estimatedValue) >= 100000) score += 10;
+    else if (Number(lead.estimatedValue) >= 25000) score += 5;
+    if (lead.qualification?.isQualified) score += 8;
+
+    const lastDate = activities[0]?.createdAt || lead.lastContact || lead.updatedAt || lead.createdAt;
+    const daysSinceContact = lastDate
+      ? Math.max(0, Math.floor((Date.now() - new Date(lastDate).getTime()) / (1000 * 60 * 60 * 24)))
       : 0;
+    if (daysSinceContact > 14) score -= 12;
+    else if (daysSinceContact > 7) score -= 6;
 
-    let score = Number(lead.leadScore) || 0;
-    if (!score) {
-      score = 35;
-      const stageBoost = {
-        Negotiation: 30,
-        Proposal: 25,
-        Quotation: 25,
-        Meeting: 18,
-        Qualified: 15,
-        Contacted: 10,
-        New: 5,
-      };
-      score += stageBoost[lead.status] || 0;
-      const priorityBoost = { Urgent: 20, High: 15, Medium: 8, Low: 0 };
-      score += priorityBoost[lead.priority] || 0;
-      const val = Number(lead.estimatedValue) || 0;
-      if (val >= 200000) score += 15;
-      else if (val >= 75000) score += 10;
-      else if (val >= 25000) score += 5;
-      if (daysSinceContact >= 14) score -= 12;
-      else if (daysSinceContact >= 7) score -= 6;
-    }
-    score = Math.max(10, Math.min(100, Math.round(score)));
-    const grade = score >= 80 ? 'A' : score >= 65 ? 'B' : score >= 45 ? 'C' : 'D';
-
-    const endOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
-    const hasDueFollowUp = lead.nextFollowUp && new Date(lead.nextFollowUp) <= endOfToday;
-    const isStalled = daysSinceContact >= 7;
-    const isUrgent = Boolean(
-      hasDueFollowUp ||
-      (lead.status === 'New' && daysSinceContact >= 2) ||
-      (['High', 'Urgent'].includes(lead.priority) && isStalled)
-    );
-
-    return {
-      ...lead,
-      leadScore: score,
-      grade,
-      daysSinceContact,
-      isStalled,
-      hasDueFollowUp: Boolean(hasDueFollowUp),
-      isUrgent,
-    };
+    const bounded = Math.max(15, Math.min(99, Math.round(score)));
+    const grade = bounded >= 80 ? 'A' : bounded >= 60 ? 'B' : 'C';
+    const urgency = bounded >= 80 || priority === 'Urgent' ? 'high' : bounded >= 60 ? 'medium' : 'low';
+    return { score: bounded, grade, urgency, daysSinceContact };
   }
 
   static async getLeadsRecommendationsOverview(user) {
     const scope = this.leadScope(user);
-    const now = new Date();
-
-    const rawLeads = await Lead.find({
+    const activeLeads = await Lead.find({
       ...scope,
-      isArchived: { $ne: true },
       status: { $nin: ['Won', 'Lost', 'Converted', 'Unqualified'] },
     })
       .populate('owner', 'firstName lastName email')
       .sort({ updatedAt: -1 })
       .lean();
 
-    const leads = rawLeads.map((l) => this.scoreLeadForAI(l, now));
-    const urgentAttention = leads.filter((l) => l.isUrgent);
-    const highPotential = leads.filter((l) => l.grade === 'A' || l.grade === 'B');
-    const stalledLeads = leads.filter((l) => l.isStalled);
-    const followUpRequired = leads.filter((l) => l.hasDueFollowUp);
+    const leadIds = activeLeads.map((l) => l._id);
+    const recentActivities = leadIds.length > 0
+      ? await Activity.find({ lead: { $in: leadIds }, isArchived: { $ne: true } })
+        .sort({ createdAt: -1 })
+        .select('lead createdAt followUpDate isFollowUp followUpStatus')
+        .lean()
+      : [];
+
+    const actByLead = new Map();
+    const followUpDueSet = new Set();
+    const now = new Date();
+    const endOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+
+    recentActivities.forEach((a) => {
+      const lid = String(a.lead || '');
+      if (!lid) return;
+      if (!actByLead.has(lid)) actByLead.set(lid, []);
+      actByLead.get(lid).push(a);
+      if (a.isFollowUp && a.followUpStatus === 'Pending' && a.followUpDate && new Date(a.followUpDate) <= endOfToday) {
+        followUpDueSet.add(lid);
+      }
+    });
+
+    const enriched = activeLeads.map((l) => {
+      const acts = actByLead.get(String(l._id)) || [];
+      const { score, grade, daysSinceContact } = this.computeLeadAIScore(l, acts);
+      const dueNext = l.nextFollowUp && new Date(l.nextFollowUp) <= endOfToday;
+      return {
+        ...l,
+        leadScore: score,
+        grade,
+        daysSinceContact,
+        hasFollowUpDue: followUpDueSet.has(String(l._id)) || Boolean(dueNext),
+      };
+    });
+
+    const urgentAttention = enriched.filter(
+      (l) => l.status === 'New' || l.priority === 'Urgent' || l.hasFollowUpDue
+    );
+    const highPotential = enriched.filter(
+      (l) => l.grade === 'A' || l.grade === 'B' || Number(l.estimatedValue) >= 50000
+    );
+    const stalledLeads = enriched.filter((l) => l.daysSinceContact >= 7);
+    const followUpRequired = enriched.filter((l) => l.hasFollowUpDue);
 
     return {
       summary: {
+        totalActiveLeads: enriched.length,
         attentionCount: urgentAttention.length,
         highPotentialCount: highPotential.length,
         stalledCount: stalledLeads.length,
         followUpCount: followUpRequired.length,
-        totalOpenCount: leads.length,
       },
-      leads,
+      leads: enriched,
       urgentAttention,
       highPotential,
       stalledLeads,
@@ -9478,416 +9855,279 @@ export class BDService {
     };
   }
 
-  static async generateLeadRecommendation(leadId, actionType = 'follow_up', user) {
+  static async generateLeadRecommendation(leadId, actionType = 'conversion', user) {
     if (!mongoose.Types.ObjectId.isValid(leadId)) throw createValidationError('Invalid lead ID');
     const lead = await Lead.findById(leadId).populate('owner', 'firstName lastName email').lean();
     if (!lead) throw createNotFoundError('Lead not found');
+    if (!this.canAccessOwnedDoc(lead, user)) {
+      throw createForbiddenError('Access denied: you do not have permission to access AI insights for this lead');
+    }
 
-    const scored = this.scoreLeadForAI(lead);
-    const name = lead.name || 'Prospect';
-    const company = lead.company || 'Direct Inquiry';
-    const service = lead.interestedService || lead.requirement || 'Full-Stack IT & Digital Solutions';
-    const valStr = `₹${(Number(lead.estimatedValue) || 0).toLocaleString('en-IN')}`;
-    const contactRef = lead.contactPerson || name;
+    const [activities, proposals, catalogServices] = await Promise.all([
+      Activity.find({ lead: leadId, isArchived: { $ne: true } }).sort({ createdAt: -1 }).limit(10).lean(),
+      Proposal.find({ lead: leadId, isArchived: { $ne: true } }).sort({ createdAt: -1 }).lean(),
+      ServiceCatalog.find({ isActive: true }).select('name category basePrice').limit(6).lean(),
+    ]);
 
-    const templates = {
-      closing: {
-        title: `Closing Strategy • ${company}`,
-        recommendedAction: `Conduct a final commercial alignment call with ${contactRef} to lock scope and payment milestones (${valStr}).`,
-        why: `Lead ${lead.leadCode || ''} is currently in '${lead.status}' stage (${scored.leadScore}/100 score, Grade ${scored.grade}). Timely decision-maker alignment prevents competitor slip.`,
-        suggestedScriptOrAgenda: `Hi ${contactRef}, thank you for reviewing our proposal for ${service}. We have team availability reserved for your kickoff this month. Let's connect for 15 minutes tomorrow to finalize milestone schedule and get started.`,
-        recommendedFollowUp: 'Within 24 Hours',
-      },
-      proposal: {
-        title: `Proposal Readiness & Scope Pitch • ${company}`,
-        recommendedAction: `Prepare an itemized commercial proposal tailored to ${service} with 2 pricing tiers.`,
-        why: `Multi-option proposals shorten negotiation cycles and increase deal close rate for ${lead.industry || 'B2B'} buyers.`,
-        suggestedScriptOrAgenda: `Hello ${contactRef}, based on our discovery notes on ${service}, I have structured two implementation roadmaps (Core Launch vs Growth Retainer). Let's walk through deliverables and ROI timeline on a quick call.`,
-        recommendedFollowUp: 'Within 48 Hours',
-      },
-      qualification: {
-        title: `Discovery & BANT Qualification • ${company}`,
-        recommendedAction: `Verify decision-maker authority, budget window (${valStr}), and target go-live timeline.`,
-        why: `Qualifying budget and timeline upfront keeps pipeline forecasts accurate and speeds conversion from '${lead.status}'.`,
-        suggestedScriptOrAgenda: `Hi ${contactRef}, thanks for connecting regarding ${service}. To prepare an accurate architecture and estimate for ${company}, could we cover 3 quick items: target launch date, key technical goals, and key stakeholders involved?`,
-        recommendedFollowUp: 'Within 24–48 Hours',
-      },
-      reengage: {
-        title: `Stalled Lead Revival Playbook • ${company}`,
-        recommendedAction: `Send a value-first check-in referencing ${company}'s goals after ${scored.daysSinceContact} day(s) without touchpoint.`,
-        why: `No direct activity recorded for ${scored.daysSinceContact} days. Value-based outreach revives silent deals far better than generic follow-ups.`,
-        suggestedScriptOrAgenda: `Hi ${contactRef}, hope things are moving well at ${company}. While reviewing ${service} benchmarks for similar clients, I put together a brief 3-point checklist you might find helpful even if timelines shifted. Open to a quick 10-min sync this week?`,
-        recommendedFollowUp: 'Immediate Outreach Today',
-      },
-      follow_up: {
-        title: `Next Best Follow-Up Action • ${company}`,
-        recommendedAction: `Reach out via phone + WhatsApp/Email to advance '${lead.name}' from '${lead.status}' stage.`,
-        why: `Priority is '${lead.priority}' with estimated potential of ${valStr} (${scored.daysSinceContact}d since last contact).`,
-        suggestedScriptOrAgenda: `Hi ${contactRef}, following up on our discussion around ${service} for ${company}. Do you have any questions on deliverables or timeline before we move to the next step?`,
-        recommendedFollowUp: scored.hasDueFollowUp ? 'Due Today' : 'Within 24–48 Hours',
-      },
-    };
+    const { score, grade, urgency, daysSinceContact } = this.computeLeadAIScore(lead, activities);
+    const contact = lead.contactPerson || lead.name || 'Prospect';
+    const company = lead.company || lead.name || 'Account';
+    const servicePitch = lead.interestedService || catalogServices[0]?.name || 'Custom IT & Web Solutions';
+    const valStr = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(Number(lead.estimatedValue) || 0);
 
-    const selected = templates[actionType] || templates.follow_up;
+    let title = `Conversion Acceleration Playbook • ${company}`;
+    let recommendedAction = `Advance ${company} from "${lead.status}" to the next commercial milestone`;
+    let why = `Estimated deal value is ${valStr} with ${activities.length} logged touchpoint(s) and last contact ${daysSinceContact} day(s) ago.`;
+    let script = `Hi ${contact}, following up from ASHA SM Technologies regarding ${lead.requirement || servicePitch} for ${company}. Based on our review, we can share a structured rollout plan & commercial milestone quote this week. When works for a 15-min alignment call?`;
+    let recommendedFollowUp = daysSinceContact >= 5 ? 'Today (High Priority)' : 'Within 24–48 Hours';
+
+    if (actionType === 'follow_up') {
+      title = `Personalized Follow-Up Cadence • ${company}`;
+      recommendedAction = `Send a concise value recap via WhatsApp/Call referencing ${lead.requirement || servicePitch}`;
+      why = `Proactive follow-ups within 48 hours keep prospect engagement active (${proposals.length} proposal(s) on record).`;
+      script = `Hi ${contact}, hope you're having a great week! Wanted to check if you had a chance to review our thoughts on ${servicePitch} for ${company}. Happy to jump on a quick 10-min call to clarify scope or pricing.`;
+    } else if (actionType === 'meeting_prep') {
+      title = `Discovery & Solution Agenda • ${company}`;
+      recommendedAction = 'Confirm budget range, decision timeline, and technical stakeholders during discovery';
+      why = lead.qualification?.isQualified ? 'Lead is already qualified — focus on scope lock & proposal sign-off.' : 'Qualification details are incomplete; capture BANT before quoting.';
+      script = `Discovery Agenda for ${company}:\n1. Core business bottlenecks around ${lead.requirement || servicePitch}\n2. Target launch date & decision-maker committee\n3. Recommended architecture & phased pricing\n4. Next step: Commercial Proposal delivery`;
+    } else if (actionType === 'service_pitch') {
+      title = `IT Services Cross-Sell Matrix • ${company}`;
+      recommendedAction = `Bundle ${servicePitch} with ongoing maintenance/cloud support`;
+      why = `Bundling core delivery with AMC/support increases deal value and retention.`;
+      const bundleNames = catalogServices.slice(0, 3).map((s) => `${s.name} (₹${Number(s.basePrice || 0).toLocaleString('en-IN')})`).join(', ');
+      script = `Recommended Packages for ${company}: ${bundleNames || servicePitch}. Pitch tiered scope (Basic / Standard / Enterprise) so ${contact} can align budget cleanly.`;
+    } else if (actionType === 'next_action') {
+      title = `Stage-Gate Next Best Action • ${lead.status}`;
+      recommendedAction = lead.status === 'New'
+        ? 'Complete initial discovery call & log qualification details'
+        : lead.status === 'Qualified' || lead.status === 'Meeting'
+          ? 'Generate & send Commercial Proposal / Quotation'
+          : 'Lock commercial payment terms and advance to Won Deal';
+      script = `Next Milestone Checklist for ${lead.leadCode || company}:\n• Verify stakeholder contact (${lead.phone || lead.email || 'pending'})\n• Confirm estimated value (${valStr})\n• Schedule dated follow-up in Activity Desk`;
+    }
 
     return {
       leadId: lead._id,
-      leadCode: lead.leadCode || '',
-      leadName: name,
+      leadCode: lead.leadCode,
       company,
-      leadScore: scored.leadScore,
-      grade: scored.grade,
-      actionType,
-      contextSummary: `Stage: ${lead.status} • Priority: ${lead.priority} • Value: ${valStr} • Last contact: ${scored.daysSinceContact}d ago`,
-      potentialService: service,
-      ...selected,
+      leadScore: score,
+      grade,
+      scoring: { score, grade, urgency },
+      title,
+      contextSummary: `Stage: ${lead.status} • Value: ${valStr} • Touchpoints: ${activities.length} • Proposals: ${proposals.length}`,
+      recommendedAction,
+      recommendation: `${recommendedAction}. ${why}`,
+      why,
+      actionPlan: recommendedAction,
+      suggestedScriptOrAgenda: script,
+      script,
+      potentialService: servicePitch,
+      recommendedService: servicePitch,
+      recommendedFollowUp,
     };
   }
 
-  static async handleLeadsAIChat({ query, leadId } = {}, user) {
-    const overview = await this.getLeadsRecommendationsOverview(user);
-    const { summary, leads, urgentAttention, highPotential, stalledLeads, followUpRequired } = overview;
+  static async handleLeadsAIChat({ query, leadId }, user) {
+    const scope = this.leadScope(user);
     const text = String(query || '').toLowerCase().trim();
-    const fmtINR = (v) => `₹${(Number(v) || 0).toLocaleString('en-IN')}`;
-
-    let reply = '';
+    const leads = await Lead.find(scope).sort({ updatedAt: -1 }).lean();
+    const fmtINR = (val) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(val || 0);
 
     if (leadId && mongoose.Types.ObjectId.isValid(leadId)) {
       const target = leads.find((l) => String(l._id) === String(leadId));
-      if (target) {
-        const rec = await this.generateLeadRecommendation(target._id, 'follow_up', user);
-        reply =
-          `### 🎯 Lead Brief: **${target.name}** (${target.company || 'Direct'})\n\n` +
-          `- **Code & Stage**: \`${target.leadCode || 'LD'}\` • \`${target.status}\` (Priority: **${target.priority}**)\n` +
-          `- **AI Score**: **${target.leadScore}/100** (Grade ${target.grade})\n` +
-          `- **Estimated Value**: ${fmtINR(target.estimatedValue)}\n` +
-          `- **Last Contact**: ${target.daysSinceContact} day(s) ago\n\n` +
-          `**Recommended Action**: ${rec.recommendedAction}\n\n` +
-          `**Suggested Outreach**: "${rec.suggestedScriptOrAgenda}"`;
-        return { reply, leadId: target._id };
-      }
+      if (!target) throw createForbiddenError('Lead not found or access denied');
+      const acts = await Activity.find({ lead: target._id, isArchived: { $ne: true } }).sort({ createdAt: -1 }).limit(5).lean();
+      const { score, grade, daysSinceContact } = this.computeLeadAIScore(target, acts);
+      return {
+        leadId: target._id,
+        reply: `### 🎯 Lead Intelligence: **${target.company || target.name}** (${target.leadCode || 'LD'})\n\n` +
+          `- **Status**: \`${target.status}\` | **Priority**: ${target.priority} | **AI Score**: **${score}/100 (Grade ${grade})**\n` +
+          `- **Estimated Value**: **${fmtINR(target.estimatedValue)}**\n` +
+          `- **Last Contact**: ${daysSinceContact} day(s) ago (${acts.length} logged activities)\n` +
+          `- **Requirement**: ${target.requirement || 'Not captured yet'}\n\n` +
+          `**Next Recommended Step**: ${target.status === 'New' ? 'Initiate discovery call and qualify budget.' : 'Send/follow up on commercial proposal and confirm target close date.'}`,
+      };
     }
 
-    if (text.includes('follow') || text.includes('today') || text.includes('call first') || text.includes('urgent')) {
-      const list = (followUpRequired.length ? followUpRequired : urgentAttention).slice(0, 5);
-      reply =
-        `### ⚡ Priority Outreach Queue\n\n` +
-        `- **Due Today / Overdue**: **${summary.followUpCount}** lead(s)\n` +
-        `- **Attention Needed Total**: **${summary.attentionCount}** lead(s)\n\n` +
-        (list.length
-          ? list.map((l) => `- **${l.name}** (${l.company || 'Direct'}) — \`${l.status}\`, ${fmtINR(l.estimatedValue)}, Score ${l.leadScore}/100`).join('\n')
-          : 'No overdue follow-ups right now — pipeline outreach is up to date.');
-    } else if (text.includes('stalled') || text.includes('inactive') || text.includes('7 day')) {
-      const list = stalledLeads.slice(0, 5);
-      reply =
-        `### 🚨 Stalled Leads Alert (7+ Days Inactive)\n\n` +
-        `Found **${summary.stalledCount}** stalled active lead(s):\n\n` +
-        (list.length
-          ? list.map((l) => `- **${l.name}** (${l.company || 'Direct'}) — **${l.daysSinceContact}d** since contact • Stage: \`${l.status}\` • ${fmtINR(l.estimatedValue)}`).join('\n')
-          : 'Zero stalled leads detected — every active lead has recent engagement.');
-    } else if (text.includes('high') || text.includes('value') || text.includes('priority') || text.includes('top')) {
-      const sorted = [...highPotential].sort((a, b) => (Number(b.estimatedValue) || 0) - (Number(a.estimatedValue) || 0)).slice(0, 5);
-      reply =
-        `### ⭐ High-Potential & High-Value Leads\n\n` +
-        `Showing **${sorted.length}** of **${summary.highPotentialCount}** Grade A/B leads:\n\n` +
-        (sorted.length
-          ? sorted.map((l) => `- **${l.name}** (${l.company || 'Direct'}) — **${fmtINR(l.estimatedValue)}** • Score ${l.leadScore}/100 (Grade ${l.grade})`).join('\n')
-          : 'No Grade A/B leads scored yet. Update lead values and qualifications to rank opportunities.');
-    } else if (text.includes('proposal') || text.includes('conversion') || text.includes('improve')) {
-      const propLeads = leads.filter((l) => ['Proposal', 'Quotation', 'Negotiation'].includes(l.status));
-      reply =
-        `### 📈 Proposal & Negotiation Conversion Focus\n\n` +
-        `- **Active Proposal / Negotiation Leads**: **${propLeads.length}**\n` +
-        `- **Pipeline Action**: Lock clear validity dates, split milestone terms (50/30/20), and follow up within 48 hours of sending proposals.\n\n` +
-        (propLeads.slice(0, 4).map((l) => `- **${l.name}** (${l.company || 'Direct'}) — \`${l.status}\` • ${fmtINR(l.estimatedValue)}`).join('\n') || 'No leads currently in Proposal or Negotiation stages.');
+    const activeLeads = leads.filter((l) => !['Won', 'Lost', 'Converted', 'Unqualified'].includes(l.status));
+    const sevenDaysAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+    const stalled = activeLeads.filter((l) => new Date(l.lastContact || l.updatedAt || l.createdAt).getTime() < sevenDaysAgo);
+    const highValue = [...activeLeads].sort((a, b) => (Number(b.estimatedValue) || 0) - (Number(a.estimatedValue) || 0)).slice(0, 5);
+    const proposalLeads = activeLeads.filter((l) => ['Proposal', 'Quotation', 'Negotiation'].includes(l.status));
+
+    let reply = '';
+    if (text.includes('stalled') || text.includes('7 day') || text.includes('inactive')) {
+      reply = `### 🚨 **Stalled Leads (>7 Days Without Activity)**\n\n` +
+        `Found **${stalled.length}** stalled lead(s) in your active scope:\n\n` +
+        (stalled.length
+          ? stalled.slice(0, 6).map((l) => `• **${l.company || l.name}** (\`${l.status}\`) — ${fmtINR(l.estimatedValue)}`).join('\n')
+          : 'All active leads have recent touchpoints within the last 7 days.');
+    } else if (text.includes('high') || text.includes('value') || text.includes('priority')) {
+      reply = `### ⭐ **Top High-Value Leads**\n\n` +
+        (highValue.length
+          ? highValue.map((l) => `• **${l.company || l.name}** — **${fmtINR(l.estimatedValue)}** (\`${l.status}\`, ${l.priority})`).join('\n')
+          : 'No active leads found.');
+    } else if (text.includes('proposal') || text.includes('conversion') || text.includes('follow')) {
+      reply = `### 📈 **Proposal & Follow-up Focus**\n\n` +
+        `- **Leads in Proposal / Negotiation**: **${proposalLeads.length}**\n` +
+        `- **Total Active Leads**: **${activeLeads.length}**\n\n` +
+        (proposalLeads.length
+          ? proposalLeads.slice(0, 5).map((l) => `• **${l.company || l.name}** — ${fmtINR(l.estimatedValue)} (\`${l.status}\`)`).join('\n')
+          : 'Advance qualified leads into Proposal/Quotation stage to accelerate monthly closures.');
     } else {
-      const totalVal = leads.reduce((s, l) => s + (Number(l.estimatedValue) || 0), 0);
-      reply =
-        `### 📊 Live Leads AI Summary\n\n` +
-        `- **Active Open Leads**: **${summary.totalOpenCount}** (Total Est. Value: **${fmtINR(totalVal)}**)\n` +
-        `- **Attention Needed**: **${summary.attentionCount}** • **High Potential (Grade A/B)**: **${summary.highPotentialCount}**\n` +
-        `- **Stalled (7+ days)**: **${summary.stalledCount}** • **Due Follow-ups**: **${summary.followUpCount}**\n\n` +
-        `Ask about *"today's follow-ups"*, *"stalled leads"*, *"high-value opportunities"*, or *"proposal conversion advice"*.`;
+      const totalPipeline = activeLeads.reduce((s, l) => s + (Number(l.estimatedValue) || 0), 0);
+      reply = `### ✨ **Live Leads Summary (${leads.length} Total)**\n\n` +
+        `- **Active Leads**: **${activeLeads.length}**\n` +
+        `- **Active Pipeline Value**: **${fmtINR(totalPipeline)}**\n` +
+        `- **Stalled (>7d)**: **${stalled.length}**\n` +
+        `- **Proposal/Negotiation Stage**: **${proposalLeads.length}**`;
     }
-
-    return { reply, leadId: leadId || null };
+    return { reply, leadId: null };
   }
 
+  // ─────────────────────────────────────────────────────────────
+  // CLIENT AI INSIGHTS & CHAT (MATCHES ClientAIInsightsDrawer)
+  // ─────────────────────────────────────────────────────────────
   static async getClientAIInsights(clientId, user) {
-    if (!mongoose.Types.ObjectId.isValid(clientId)) throw createValidationError('Invalid client ID');
-    const client = await Client.findById(clientId).populate('owner', 'firstName lastName email').lean();
-    if (!client) throw createNotFoundError('Client not found');
-
-    const now = new Date();
-    const [invoices, deals, proposals, activities] = await Promise.all([
-      Invoice.find({ client: client._id }).sort({ dueDate: 1 }).lean(),
-      Deal.find({ client: client._id }).sort({ updatedAt: -1 }).lean(),
-      Proposal.find({ client: client._id, isArchived: { $ne: true } }).sort({ createdAt: -1 }).lean(),
-      Activity.find({ client: client._id }).sort({ createdAt: -1 }).limit(25).lean(),
-    ]);
-
-    const openInvoices = invoices.filter((inv) => !['Paid', 'Cancelled', 'Credited'].includes(inv.status) && (Number(inv.balance) || Number(inv.total) - (Number(inv.paidAmount) || 0)) > 0);
-    const getBalance = (inv) => (inv.balance !== undefined && inv.balance !== null ? Number(inv.balance) : Math.max(0, (Number(inv.total) || Number(inv.amount) || 0) - (Number(inv.paidAmount) || 0)));
-
-    const overdueInvoices = openInvoices
-      .filter((inv) => inv.dueDate && new Date(inv.dueDate) < now)
-      .map((inv) => ({
-        id: inv._id,
-        invoiceNumber: inv.invoiceNumber,
-        dueDate: inv.dueDate,
-        balance: getBalance(inv),
-        daysOverdue: Math.max(1, Math.floor((now - new Date(inv.dueDate).getTime()) / (1000 * 60 * 60 * 24))),
-      }));
-
-    const outstandingBalance = openInvoices.reduce((s, inv) => s + getBalance(inv), 0);
-    const overdueBalance = overdueInvoices.reduce((s, inv) => s + inv.balance, 0);
-
-    const lastAct = activities[0];
-    const lastInteractionDate = client.lastContact || lastAct?.createdAt || client.createdAt;
-    const daysAgo = lastInteractionDate
-      ? Math.max(0, Math.floor((now - new Date(lastInteractionDate).getTime()) / (1000 * 60 * 60 * 24)))
-      : 0;
-
-    const pendingFollowUps = activities.filter((a) => !['Completed', 'Cancelled'].includes(a.status) && a.nextFollowUpDate);
-    const nextFollowUpAct = pendingFollowUps.sort((a, b) => new Date(a.nextFollowUpDate) - new Date(b.nextFollowUpDate))[0];
-    const overdueFollowUpsCount = pendingFollowUps.filter((a) => new Date(a.nextFollowUpDate) < now).length;
-
-    const computedHealth = this.computeClientHealth(client, {
-      lastActivityDate: lastInteractionDate,
-      hasOverdueInvoices: overdueInvoices.length > 0,
-      overdueInvoicesCount: overdueInvoices.length,
-      overdueFollowUpsCount,
-    });
-
-    const contractValue = Number(client.dealValue) || deals.filter((d) => d.stage === 'Won').reduce((s, d) => s + (Number(d.finalValue) || 0), 0);
-    const ownerName = client.owner ? `${client.owner.firstName || ''} ${client.owner.lastName || ''}`.trim() || client.owner.email : 'Unassigned';
-
-    // Payment Insights
-    const paymentFindings = [];
-    if (overdueInvoices.length > 0) {
-      paymentFindings.push({
-        id: 'pay-overdue',
-        title: `${overdueInvoices.length} Overdue Invoice(s) Requiring Recovery`,
-        severity: 'critical',
-        reason: `Total overdue receivables stand at ₹${overdueBalance.toLocaleString('en-IN')} across ${overdueInvoices.length} invoice(s).`,
-        recommendedAction: 'Issue formal payment reminder and schedule settlement call with client accounts team.',
-        invoices: overdueInvoices,
-      });
-    } else if (outstandingBalance > 0) {
-      paymentFindings.push({
-        id: 'pay-pending',
-        title: 'Open Receivables Within Payment Terms',
-        severity: 'normal',
-        reason: `₹${outstandingBalance.toLocaleString('en-IN')} is currently open across ${openInvoices.length} invoice(s) with zero overdue items.`,
-        recommendedAction: 'Confirm upcoming due dates during your next regular client check-in.',
-        invoices: openInvoices.slice(0, 4).map((inv) => ({ id: inv._id, invoiceNumber: inv.invoiceNumber, dueDate: inv.dueDate, balance: getBalance(inv), daysOverdue: 0 })),
-      });
-    } else {
-      paymentFindings.push({
-        id: 'pay-clear',
-        title: 'Clean Receivable Standing',
-        severity: 'low',
-        reason: `No unpaid balances found across ${invoices.length} invoice record(s).`,
-        recommendedAction: 'Leverage strong billing history to propose multi-quarter retainer expansion.',
-      });
-    }
-
-    // Follow-up Insights
-    const followUpFindings = [];
-    if (overdueFollowUpsCount > 0 || daysAgo > 21) {
-      followUpFindings.push({
-        id: 'fu-gap',
-        title: daysAgo > 21 ? `Engagement Gap (${daysAgo} Days Silent)` : `${overdueFollowUpsCount} Overdue Follow-Up Task(s)`,
-        severity: daysAgo > 45 || overdueFollowUpsCount >= 2 ? 'high' : 'medium',
-        reason: daysAgo > 21
-          ? `Last documented touchpoint was ${daysAgo} day(s) ago.`
-          : `There are ${overdueFollowUpsCount} scheduled follow-up action(s) past due.`,
-        recommendedAction: 'Schedule a check-in call within 48 hours to maintain account momentum.',
-      });
-    } else {
-      followUpFindings.push({
-        id: 'fu-healthy',
-        title: 'Consistent Communication Cadence',
-        severity: 'low',
-        reason: `Most recent interaction was ${daysAgo} day(s) ago (${activities.length} total activities tracked).`,
-        recommendedAction: 'Continue regular milestone updates and pre-book next QBR.',
-      });
-    }
-
-    // Contract & Renewal Insights
-    const contractFindings = [];
-    const thirtyDaysLater = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
-    const expiringSubs = (client.activeSubscriptions || []).filter((s) => s.renewalDate && new Date(s.renewalDate) <= thirtyDaysLater);
-    const activeProps = proposals.filter((p) => ['Sent', 'Under Review', 'Draft'].includes(p.status));
-    if (expiringSubs.length > 0) {
-      contractFindings.push({
-        id: 'ctr-renewal',
-        title: `${expiringSubs.length} Subscription Renewal(s) Due Within 30 Days`,
-        severity: 'high',
-        reason: `Service renewal approaching for ${expiringSubs.map((s) => s.name).join(', ')}.`,
-        recommendedAction: 'Initiate renewal commercial discussion and multi-year retention incentive.',
-      });
-    }
-    if (activeProps.length > 0) {
-      contractFindings.push({
-        id: 'ctr-prop',
-        title: `${activeProps.length} Open Proposal(s) Awaiting Decision`,
-        severity: 'medium',
-        reason: `Latest proposal ${activeProps[0].proposalNumber} (₹${(Number(activeProps[0].total) || 0).toLocaleString('en-IN')}) is in '${activeProps[0].status}' status.`,
-        recommendedAction: 'Follow up with decision-maker to clear commercial questions and convert.',
-      });
-    }
-    if (contractFindings.length === 0) {
-      contractFindings.push({
-        id: 'ctr-base',
-        title: 'Active Contract Baseline Stable',
-        severity: 'low',
-        reason: `${(client.activeSubscriptions || []).length} subscription(s) and ${proposals.length} historical proposal(s) recorded.`,
-        recommendedAction: 'Review quarterly deliverable value and introduce next-tier support plans.',
-      });
-    }
-
-    // Business Opportunities
-    const businessOpportunities = [];
-    const openDeals = deals.filter((d) => !['Won', 'Lost'].includes(d.stage));
-    openDeals.slice(0, 2).forEach((d, idx) => {
-      businessOpportunities.push({
-        id: `opp-deal-${idx}`,
-        type: 'confirmed_pipeline',
-        title: d.title,
-        dataBasis: `Open deal (${d.stage}) valued at ₹${(Number(d.finalValue) || 0).toLocaleString('en-IN')}.`,
-        recommendedNextMove: 'Confirm commercial sign-off timeline and align delivery team.',
-      });
-    });
-
-    const expRec = await this.generateClientRecommendation(client._id, 'upsell', user);
-    businessOpportunities.push({
-      id: 'opp-expand-1',
-      type: 'expansion_play',
-      title: expRec.potentialService || 'Managed Support & Growth Retainer',
-      dataBasis: expRec.why,
-      recommendedNextMove: expRec.recommendedAction,
-    });
-
-    // Prioritized Recommended Actions
-    const recommendedActions = [];
-    let prio = 1;
-    if (overdueInvoices.length > 0) {
-      recommendedActions.push({
-        id: 'act-recovery',
-        priority: prio++,
-        urgency: 'urgent',
-        title: `Recover ₹${overdueBalance.toLocaleString('en-IN')} Overdue Balance`,
-        reason: `${overdueInvoices.length} invoice(s) past due date.`,
-        details: `Oldest overdue: ${overdueInvoices[0].invoiceNumber} (${overdueInvoices[0].daysOverdue}d overdue).`,
-        actionKey: 'manage_client',
-        actionLabel: 'Open Client Finance',
-      });
-    }
-    if (daysAgo > 14 || !nextFollowUpAct) {
-      recommendedActions.push({
-        id: 'act-followup',
-        priority: prio++,
-        urgency: daysAgo > 30 ? 'high' : 'medium',
-        title: 'Schedule Executive Check-In Call',
-        reason: nextFollowUpAct ? `Last contact was ${daysAgo}d ago.` : 'No upcoming follow-up is currently scheduled.',
-        details: `Contact: ${client.contactPerson || client.name}`,
-        actionKey: 'schedule_followup',
-        actionLabel: 'Schedule Follow-up',
-      });
-    }
-    const talkRec = await this.generateClientRecommendation(client._id, 'follow_up', user);
-    recommendedActions.push({
-      id: 'act-script',
-      priority: prio++,
-      urgency: 'normal',
-      title: 'Outreach Expansion Pitch',
-      reason: 'Strengthen client retention and surface cross-sell demand.',
-      actionKey: 'copy_script',
-      actionLabel: 'Copy Pitch Script',
-      script: talkRec.suggestedDiscussion,
-    });
-
+    const details = await this.getClientDetails(clientId, user);
+    const client = details.client;
+    const recommendation = await this.generateClientRecommendation(clientId, 'strategy', user);
     return {
       summary: {
-        _id: client._id,
-        clientCode: client.clientCode || `CL-${String(client._id).slice(-4).toUpperCase()}`,
-        name: client.name,
+        clientId: client._id,
+        clientCode: client.clientCode,
         company: client.company || client.name,
-        status: client.status || 'Active',
-        health: computedHealth.health === 'Needs Attention' ? 'Attention' : computedHealth.health,
-        healthReason: computedHealth.reason,
-        ownerName,
-        industry: client.industry || 'IT & Digital Services',
-        contactPerson: client.contactPerson || client.name,
-        paymentTerms: client.paymentTerms || 30,
-        contractValue,
-        outstandingBalance,
-        overdueBalance,
-        lastInteraction: {
-          daysAgo,
-          date: lastInteractionDate,
-          type: lastAct?.type || 'Account Update',
-        },
-        nextFollowUp: nextFollowUpAct
-          ? { date: nextFollowUpAct.nextFollowUpDate, title: nextFollowUpAct.title || nextFollowUpAct.nextAction || 'Scheduled Follow-up' }
-          : (client.nextFollowUp ? { date: client.nextFollowUp, title: 'Scheduled Client Follow-up' } : null),
+        status: client.status,
+        health: client.health,
+        dealValue: client.dealValue || 0,
+        totalBilled: details.financeSummary?.totalBilled || 0,
+        pendingPayments: details.financeSummary?.pending || 0,
       },
-      paymentInsights: { findings: paymentFindings },
-      followUpInsights: { findings: followUpFindings },
-      contractInsights: { findings: contractFindings },
-      businessOpportunities,
-      recommendedActions,
+      recommendation,
+      recentActivitiesCount: details.activities?.length || 0,
+      openDealsCount: (details.deals || []).filter((d) => !['Won', 'Lost'].includes(d.stage)).length,
     };
   }
 
-  static async handleClientAIChat(clientId, query, user) {
-    const insights = await this.getClientAIInsights(clientId, user);
-    const { summary, paymentInsights, followUpInsights, contractInsights, businessOpportunities } = insights;
-    const text = String(query || '').toLowerCase().trim();
-    const fmtINR = (v) => `₹${(Number(v) || 0).toLocaleString('en-IN')}`;
-    const sources = ['Client Master Record', 'Invoices Ledger', 'Activities Timeline'];
+  static async handleClientAIChat(clientId, { query }, user) {
+    const details = await this.getClientDetails(clientId, user);
+    const c = details.client;
+    const fmt = (n) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(n || 0);
+    const q = String(query || '').trim();
+    const response = `### 🤖 Client Account Analysis: **${c.company || c.name}**\n\n` +
+      `- **Account Health**: **${c.health || 'Healthy'}** (${c.healthReason || 'Active'})\n` +
+      `- **Deals**: **${details.deals?.length || 0}** | **Projects**: **${details.projects?.length || 0}** | **Proposals**: **${details.proposals?.length || 0}**\n` +
+      `- **Total Billed**: **${fmt(details.financeSummary?.totalBilled)}** • **Pending**: **${fmt(details.financeSummary?.pending)}**\n\n` +
+      (q ? `**Regarding your query** (*"${q}"*): Focus on resolving any pending receivables (${fmt(details.financeSummary?.pending)}) and scheduling a milestone review with ${c.contactPerson || c.name}.` : '');
+    return {
+      response,
+      sources: ['Client Profile', 'Deals', 'Finance Invoices', 'Activity Timeline'],
+    };
+  }
 
-    let response = '';
-    if (text.includes('payment') || text.includes('outstanding') || text.includes('invoice') || text.includes('due')) {
-      const f = paymentInsights.findings[0];
-      response =
-        `### 💳 Payment & Receivables Status for **${summary.company}**\n\n` +
-        `- **Contract Value**: ${fmtINR(summary.contractValue)}\n` +
-        `- **Outstanding Balance**: ${fmtINR(summary.outstandingBalance)} (**Overdue**: ${fmtINR(summary.overdueBalance)})\n` +
-        `- **Finding**: ${f?.title} — ${f?.reason}\n` +
-        `- **Recommended Next Move**: ${f?.recommendedAction}`;
-    } else if (text.includes('follow') || text.includes('attention') || text.includes('health') || text.includes('risk')) {
-      const f = followUpInsights.findings[0];
-      response =
-        `### 📞 Relationship Health & Outreach for **${summary.company}**\n\n` +
-        `- **Health Status**: **${summary.health}** (${summary.healthReason})\n` +
-        `- **Last Interaction**: ${summary.lastInteraction.daysAgo} day(s) ago (${summary.lastInteraction.type})\n` +
-        `- **Next Scheduled**: ${summary.nextFollowUp ? `${new Date(summary.nextFollowUp.date).toLocaleDateString('en-IN')} — ${summary.nextFollowUp.title}` : 'None scheduled'}\n` +
-        `- **Focus**: ${f?.recommendedAction}`;
-    } else if (text.includes('contract') || text.includes('renewal') || text.includes('proposal')) {
-      const f = contractInsights.findings[0];
-      response =
-        `### 📄 Contract & Proposal Status for **${summary.company}**\n\n` +
-        `- **Primary Finding**: ${f?.title}\n` +
-        `- **Details**: ${f?.reason}\n` +
-        `- **Recommended Action**: ${f?.recommendedAction}`;
-      sources.push('Proposals & Subscriptions');
-    } else if (text.includes('cross-sell') || text.includes('upsell') || text.includes('opportunit') || text.includes('pitch')) {
-      response =
-        `### 💡 Expansion Opportunities for **${summary.company}**\n\n` +
-        businessOpportunities.map((bo) => `- **${bo.title}**: ${bo.dataBasis} _Next Move:_ ${bo.recommendedNextMove}`).join('\n');
-      sources.push('Industry Expansion Matrix');
-    } else {
-      response =
-        `### 🤖 Executive Account Brief: **${summary.company}** (\`${summary.clientCode}\`)\n\n` +
-        `- **Status & Health**: ${summary.status} / **${summary.health}** (${summary.healthReason})\n` +
-        `- **Contract Value**: ${fmtINR(summary.contractValue)} • **Outstanding**: ${fmtINR(summary.outstandingBalance)}\n` +
-        `- **Last Contact**: ${summary.lastInteraction.daysAgo}d ago\n\n` +
-        `Ask me about *outstanding payments*, *follow-up priorities*, *contract renewals*, or *cross-sell opportunities*.`;
+  // ─────────────────────────────────────────────────────────────
+  // BD TEAM OVERVIEW & WORKLOAD ANALYTICS (REAL MONGODB DATA)
+  // ─────────────────────────────────────────────────────────────
+  static async getBDTeamOverview(user, query = {}) {
+    const period = query.period || 'this_month';
+    const now = new Date();
+    let dateMatch = {};
+    if (period === 'this_month') {
+      dateMatch = { createdAt: { $gte: new Date(now.getFullYear(), now.getMonth(), 1), $lte: new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999) } };
+    } else if (period === 'this_quarter') {
+      const qm = Math.floor(now.getMonth() / 3) * 3;
+      dateMatch = { createdAt: { $gte: new Date(now.getFullYear(), qm, 1), $lte: new Date(now.getFullYear(), qm + 3, 0, 23, 59, 59, 999) } };
+    } else if (period === 'this_year') {
+      dateMatch = { createdAt: { $gte: new Date(now.getFullYear(), 0, 1), $lte: new Date(now.getFullYear(), 11, 31, 23, 59, 59, 999) } };
     }
 
-    return { response, sources };
+    const isMgr = this.isBDManager(user);
+    const bdUsers = await User.find({
+      isActive: true,
+      $or: [
+        { department: { $in: ['Business Development', 'BD', 'Sales', 'Business', 'Sales & BD'] } },
+        { rbacRoleKey: /bd|sales/i },
+      ],
+    })
+      .select('firstName lastName email department designation rbacRoleKey')
+      .sort({ firstName: 1 })
+      .lean();
+
+    const userIds = bdUsers.map((u) => u._id);
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const targetMonth = now.getMonth() + 1;
+    const targetYear = now.getFullYear();
+
+    const [leads, deals, activities, handovers, bdTargets] = await Promise.all([
+      Lead.find({ owner: { $in: userIds } }).select('owner status estimatedValue dealValue createdAt').lean(),
+      Deal.find({ owner: { $in: userIds }, isArchived: { $ne: true } }).select('owner stage status finalValue createdAt').lean(),
+      Activity.find({ user: { $in: userIds }, isArchived: { $ne: true } }).select('user isFollowUp followUpStatus followUpDate createdAt').lean(),
+      Handover.find({ bdOwner: { $in: userIds }, isArchived: { $ne: true } }).select('bdOwner status finalAmount').lean(),
+      BDTarget.find({ user: { $in: userIds }, month: targetMonth, year: targetYear }).lean(),
+    ]);
+
+    const currentUid = String(user?.userId || user?._id || '');
+    const members = bdUsers.map((m) => {
+      const mid = String(m._id);
+      const myLeads = leads.filter((l) => String(l.owner) === mid);
+      const activeLeads = myLeads.filter((l) => !['Won', 'Lost', 'Converted', 'Unqualified'].includes(l.status));
+      const myDeals = deals.filter((d) => String(d.owner) === mid);
+      const wonDeals = myDeals.filter((d) => d.stage === 'Won' || d.status === 'Won' || d.status === 'In Handover' || d.status === 'Handover Accepted');
+      const periodWonDeals = dateMatch.createdAt
+        ? wonDeals.filter((d) => new Date(d.createdAt) >= dateMatch.createdAt.$gte && new Date(d.createdAt) <= dateMatch.createdAt.$lte)
+        : wonDeals;
+      const myActs = activities.filter((a) => String(a.user) === mid);
+      const overdueFollowUps = myActs.filter((a) => a.isFollowUp && a.followUpStatus === 'Pending' && a.followUpDate && new Date(a.followUpDate) < startOfToday).length;
+      const myHandovers = handovers.filter((h) => String(h.bdOwner) === mid);
+      const myTarget = bdTargets.find((t) => String(t.user) === mid) || null;
+
+      const pipelineValue = activeLeads.reduce((s, l) => s + (Number(l.estimatedValue) || 0), 0);
+      const wonRevenue = periodWonDeals.reduce((s, d) => s + (Number(d.finalValue) || 0), 0);
+      const revTarget = Number(myTarget?.revenueTarget || 0);
+      const achievementPct = revTarget > 0 ? Math.min(200, Math.round((wonRevenue / revTarget) * 100)) : 0;
+
+      const fullName = `${m.firstName || ''} ${m.lastName || ''}`.trim() || m.email;
+      const isSelf = mid === currentUid;
+
+      return {
+        _id: m._id,
+        name: fullName,
+        email: isMgr || isSelf ? m.email : '',
+        department: m.department,
+        designation: m.designation || 'BD Associate',
+        isSelf,
+        isManager: /head|lead|manager|director/i.test(String(m.designation || '')) || /head|lead|manager|admin/i.test(String(m.rbacRoleKey || '')),
+        metrics: (isMgr || isSelf)
+          ? {
+            totalLeads: myLeads.length,
+            activeLeads: activeLeads.length,
+            totalDeals: myDeals.length,
+            wonDeals: periodWonDeals.length,
+            pipelineValue,
+            wonRevenue,
+            activitiesCount: myActs.length,
+            overdueFollowUps,
+            handoversCount: myHandovers.length,
+            revenueTarget: revTarget,
+            leadTarget: Number(myTarget?.leadTarget || 0),
+            achievementPct,
+          }
+          : null,
+      };
+    });
+
+    const summary = {
+      totalMembers: members.length,
+      totalActiveLeads: members.reduce((s, m) => s + (m.metrics?.activeLeads || 0), 0),
+      totalWonDeals: members.reduce((s, m) => s + (m.metrics?.wonDeals || 0), 0),
+      totalPipelineValue: members.reduce((s, m) => s + (m.metrics?.pipelineValue || 0), 0),
+      totalWonRevenue: members.reduce((s, m) => s + (m.metrics?.wonRevenue || 0), 0),
+      totalOverdueFollowUps: members.reduce((s, m) => s + (m.metrics?.overdueFollowUps || 0), 0),
+      canManageTeam: isMgr,
+    };
+
+    return { members, summary, period, canManageTeam: isMgr };
   }
 }
 

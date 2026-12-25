@@ -8,21 +8,7 @@ import './ResourceModule.css';
 const emptyFrom = (fields) => Object.fromEntries(fields.map((field) => [field.name, field.defaultValue || '']));
 const errorMessage = (error) => error.response?.data?.message || (error.response ? 'Request failed' : 'Unable to connect to server');
 
-const extractRecords = (data) => {
-  if (Array.isArray(data)) return data;
-  if (!data || typeof data !== 'object') return [];
-  if (Array.isArray(data.projects)) return data.projects;
-  if (Array.isArray(data.items)) return data.items;
-  if (Array.isArray(data.records)) return data.records;
-  if (Array.isArray(data.data)) return data.data;
-  if (Array.isArray(data.tasks)) return data.tasks;
-  if (Array.isArray(data.invoices)) return data.invoices;
-  if (Array.isArray(data.leads)) return data.leads;
-  if (Array.isArray(data.clients)) return data.clients;
-  return [];
-};
-
-export default function ResourceModule({ config, isEmbedded = false }) {
+export default function ResourceModule({ config }) {
   const { can } = useContext(AppContext);
   const navigate = useNavigate();
   const location = useLocation();
@@ -49,10 +35,7 @@ export default function ResourceModule({ config, isEmbedded = false }) {
       try {
         if (mode === 'list') {
           const response = await apiClient.get(config.endpoint, { params: search ? { search } : {} });
-          if (active) {
-            const rawData = response.data?.data !== undefined ? response.data.data : response.data;
-            setRecords(extractRecords(rawData));
-          }
+          if (active) setRecords(response.data.data || []);
         } else if (id) {
           const response = await apiClient.get(`${config.endpoint}/${id}`);
           if (active) {
@@ -94,9 +77,7 @@ export default function ResourceModule({ config, isEmbedded = false }) {
     } catch (requestError) { setError(errorMessage(requestError)); }
   };
 
-  const safeRecords = extractRecords(records);
-
-  const content = (
+  return <UserLayout pageTitle={`My ${config.plural}`}>
     <section className="resource-module">
       <div className="resource-toolbar">
         <div><span className="page-kicker">Workspace</span><h2>{mode === 'list' ? config.plural : mode === 'create' ? `Create ${config.singular}` : mode === 'edit' ? `Edit ${config.singular}` : `${config.singular} Details`}</h2></div>
@@ -111,10 +92,8 @@ export default function ResourceModule({ config, isEmbedded = false }) {
       {success && <div className="resource-message success">{success}</div>}
       {loading ? <div className="resource-empty">Loading...</div> : mode === 'list' ? <>
         <input className="resource-search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder={`Search ${config.plural.toLowerCase()}`} />
-        {safeRecords.length === 0 ? (config.renderEmptyState ? config.renderEmptyState() : <div className="resource-empty">No {config.plural.toLowerCase()} found.</div>) : config.renderCard ? <div className="resource-card-grid">{safeRecords.map(item => config.renderCard(item, () => navigate(`${config.basePath}/${item._id}`)))}</div> : <div className="resource-table-wrap"><table className="resource-table"><thead><tr>{config.columns.map((column) => <th key={column.key}>{column.label}</th>)}<th>Action</th></tr></thead><tbody>{safeRecords.map((item) => <tr key={item._id}>{config.columns.map((column) => <td key={column.key}>{column.format ? column.format(item[column.key], item) : item[column.key] || '-'}</td>)}<td><button className="table-action" type="button" onClick={() => navigate(`${config.basePath}/${item._id}`)}>View</button></td></tr>)}</tbody></table></div>}
+        {records.length === 0 ? (config.renderEmptyState ? config.renderEmptyState() : <div className="resource-empty">No {config.plural.toLowerCase()} found.</div>) : config.renderCard ? <div className="resource-card-grid">{records.map(item => config.renderCard(item, () => navigate(`${config.basePath}/${item._id}`)))}</div> : <div className="resource-table-wrap"><table className="resource-table"><thead><tr>{config.columns.map((column) => <th key={column.key}>{column.label}</th>)}<th>Action</th></tr></thead><tbody>{records.map((item) => <tr key={item._id}>{config.columns.map((column) => <td key={column.key}>{column.format ? column.format(item[column.key], item) : item[column.key] || '-'}</td>)}<td><button className="table-action" type="button" onClick={() => navigate(`${config.basePath}/${item._id}`)}>View</button></td></tr>)}</tbody></table></div>}
       </> : (mode === 'create' || mode === 'edit') ? <form className="resource-form" onSubmit={submit}>{config.fields.map((field) => <label key={field.name}><span>{field.label}{field.required ? ' *' : ''}</span>{field.type === 'select' ? <select value={form[field.name]} required={field.required} onChange={(event) => setForm({ ...form, [field.name]: event.target.value })}><option value="">Select</option>{field.options.map((option) => <option key={option} value={option}>{option}</option>)}</select> : field.type === 'textarea' ? <textarea value={form[field.name]} required={field.required} onChange={(event) => setForm({ ...form, [field.name]: event.target.value })} /> : <input type={field.type || 'text'} value={form[field.name]} required={field.required} onChange={(event) => setForm({ ...form, [field.name]: event.target.value })} />}</label>)}<div className="resource-form-actions"><button className="primary-btn" disabled={saving}>{saving ? 'Saving...' : 'Save'}</button></div></form> : record && <div className="resource-details">{config.fields.map((field) => <div key={field.name}><span>{field.label}</span><strong>{record[field.name] ? String(record[field.name]).slice(0, field.type === 'date' ? 10 : undefined) : '-'}</strong></div>)}{config.statuses && canEdit && <div className="resource-status-actions"><span>Update Status</span>{config.statuses.map((status) => <button key={status} type="button" className="secondary-btn" onClick={() => updateStatus(status)}>{status}</button>)}</div>}{canDelete && <button type="button" className="danger-btn" onClick={remove}>Delete</button>}</div>}
     </section>
-  );
-
-  return isEmbedded ? content : <UserLayout pageTitle={`My ${config.plural}`}>{content}</UserLayout>;
+  </UserLayout>;
 }
