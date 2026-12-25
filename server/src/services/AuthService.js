@@ -84,9 +84,9 @@ export class AuthService {
       throw createUnauthorizedError('Invalid credentials');
     }
 
-    // Check if user is active
-    if (!user.isActive) {
-      throw createUnauthorizedError('Account is inactive');
+    // Check if user is active and not revoked
+    if (!user.isActive || user.accessStatus === 'Revoked') {
+      throw createUnauthorizedError('Account is inactive or access has been revoked');
     }
 
     // Compare password
@@ -102,7 +102,12 @@ export class AuthService {
     } catch (_saveErr) {}
 
     // Generate JWT token
-    const token = this.generateToken(user._id, user.email, user.role || effectiveRole, user.department || '');
+    const token = this.generateToken(
+      user._id,
+      user.email,
+      user.role || effectiveRole,
+      user.department || user.jobDetails?.department || ''
+    );
 
     // Return user and token (without password)
     return {
